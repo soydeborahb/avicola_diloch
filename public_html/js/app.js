@@ -1,0 +1,2065 @@
+(function () {
+  "use strict";
+
+  var FALLBACK_LOCS = [
+    { id: 1, name: "Vergeles", address: "Dirección por confirmar, Vergeles, Guayaquil", schedule: "Lun a Sáb 7:00–19:00", allowed_ips: "127.0.0.1,::1" },
+    { id: 2, name: "Sucursal 2", address: "Dirección por confirmar, Guayaquil", schedule: "Lun a Sáb 7:00–19:00", allowed_ips: "127.0.0.1,::1" },
+    { id: 3, name: "Sucursal 3", address: "Dirección por confirmar, Guayaquil", schedule: "Lun a Dom 7:00–18:00", allowed_ips: "127.0.0.1,::1" }
+  ];
+
+  var FALLBACK_PRODUCTS = [
+    { id: 1, sku: "POLLO-ENT", name: "Pollo entero fresco", unit_price_cents: 1250 },
+    { id: 2, sku: "PECHUGA", name: "Pechuga de pollo (lb)", unit_price_cents: 450 },
+    { id: 3, sku: "ALITAS", name: "Bandeja de alitas", unit_price_cents: 650 },
+    { id: 4, sku: "PRESAS", name: "Mix de presas familiares", unit_price_cents: 1050 },
+    { id: 5, sku: "HUEVOS-30", name: "Cubeta de 30 huevos", unit_price_cents: 425 },
+    { id: 6, sku: "COMBO-DILOCH", name: "Combo Familiar Diloch", unit_price_cents: 1800 }
+  ];
+
+  var PERMISSION_CATALOG = [
+    ["resumen.ver", "Ver resumen e indicadores"],
+    ["caja.operar", "Operar Caja y registrar ventas"],
+    ["clientes.ver", "Consultar clientes e historial"],
+    ["premios.entregar", "Entregar premios en local"],
+    ["premios.configurar", "Editar opciones de premio"],
+    ["contabilidad.ver", "Ver Contabilidad y reportes"],
+    ["contabilidad.registrar", "Registrar ingresos, egresos y cierres"],
+    ["auditoria.ver", "Ver Auditoría forense e IPs"],
+    ["roles.gestionar", "Crear roles y configurar IPs"],
+    ["usuarios.gestionar", "Crear y asignar usuarios internos"],
+    ["reconciliar.ejecutar", "Ejecutar conciliación de wallet"]
+  ];
+
+  var PANES = ["panel", "tarjeta", "mis-ubicaciones", "perfil", "ajustes", "soporte"];
+  var ADM = ["admin", "caja", "clientes", "premios", "contabilidad", "roles", "auditoria", "qr-registro"];
+  var PUB = ["inicio", "ubicaciones", "ingresar", "registro", "recuperar"];
+  var DEMO_STORAGE_KEY = "diloch_local_preview_v3";
+  var CHART_COLORS = ["#C8102E", "#2F7D3B", "#FFC72C", "#3A1410", "#D95D39", "#4A7C59"];
+
+  var state = {
+    user: null,
+    branches: FALLBACK_LOCS,
+    products: FALLBACK_PRODUCTS,
+    pointsPerCard: 10,
+    minPurchaseDollars: 10,
+    walletData: null,
+    adminData: null,
+    accountingData: null,
+    rolesData: null,
+    selectedClientCode: null,
+    qrRenderedFor: null,
+    busy: false,
+    demoMode: false
+  };
+
+  function $(s, r) { return (r || document).querySelector(s); }
+  function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function money(cents) {
+    return "$" + (Number(cents || 0) / 100).toFixed(2);
+  }
+
+  function fmtDate(iso) {
+    if (!iso) return "-";
+    var s = String(iso);
+    var d = new Date(s.indexOf("T") === -1 && s.indexOf(" ") > -1 ? s.replace(" ", "T") + "Z" : s);
+    if (isNaN(d.getTime())) return s;
+    return d.toLocaleDateString("es-EC", { day: "2-digit", month: "short" });
+  }
+
+  function fmtDateTime(iso) {
+    if (!iso) return "-";
+    var s = String(iso);
+    var d = new Date(s.indexOf("T") === -1 && s.indexOf(" ") > -1 ? s.replace(" ", "T") + "Z" : s);
+    if (isNaN(d.getTime())) return s;
+    return d.toLocaleString("es-EC", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+  }
+
+  function tr(cells) {
+    return "<tr><td>" + cells.join("</td><td>") + "</td></tr>";
+  }
+
+  function toast(msg) {
+    var el = $("#toast");
+    el.textContent = msg;
+    el.style.display = "block";
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.style.display = "none"; }, 2700);
+  }
+
+  function uuid() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    return "idemp-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+  }
+
+  function parseSriXmlClient(xmlText) {
+    var trimmed = String(xmlText || "").trim();
+    if (!trimmed) throw new Error("El archivo XML está vacío.");
+    var parser = new DOMParser();
+    var doc = parser.parseFromString(trimmed, "text/xml");
+    if (doc.querySelector("parsererror")) {
+      throw new Error("El archivo no es un XML válido.");
+    }
+    var root = doc.documentElement;
+    var facturaDoc = doc;
+    var numAut = "";
+    if (root && root.nodeName === "autorizacion") {
+      var nAut = root.querySelector("numeroAutorizacion");
+      numAut = nAut ? nAut.textContent.trim() : "";
+      var comp = root.querySelector("comprobante");
+      if (!comp || !comp.textContent.trim()) throw new Error("El XML autorizado no contiene <comprobante>.");
+      var inner = comp.textContent.trim();
+      facturaDoc = parser.parseFromString(inner, "text/xml");
+      if (facturaDoc.querySelector("parsererror")) throw new Error("No se pudo leer la factura dentro de <comprobante>.");
+    }
+    var fact = facturaDoc.documentElement;
+    if (!fact || fact.nodeName !== "factura") {
+      throw new Error("El XML no corresponde a una factura electrónica del SRI (<factura>).");
+    }
+    function txt(parent, sel) {
+      var n = parent ? parent.querySelector(sel) : null;
+      return n ? n.textContent.trim() : "";
+    }
+    var claveAcceso = txt(fact, "infoTributaria > claveAcceso") || numAut;
+    if (!claveAcceso) throw new Error("Falta <claveAcceso> en el XML.");
+    var estab = txt(fact, "infoTributaria > estab") || "001";
+    var pto = txt(fact, "infoTributaria > ptoEmi") || "001";
+    var sec = txt(fact, "infoTributaria > secuencial") || "000000001";
+    var rawDate = txt(fact, "infoFactura > fechaEmision");
+    var issueDate = todayStr();
+    var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(rawDate);
+    if (m) issueDate = m[3] + "-" + m[2] + "-" + m[1];
+    else if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) issueDate = rawDate;
+
+    var buyerTaxId = txt(fact, "infoFactura > identificacionComprador");
+    var buyerName = txt(fact, "infoFactura > razonSocialComprador");
+    var totalFloat = parseFloat((txt(fact, "infoFactura > importeTotal") || "0").replace(",", "."));
+    var totalCents = Math.round(totalFloat * 100);
+    if (!totalCents || totalCents <= 0) throw new Error("El importeTotal del XML debe ser mayor a $0.00.");
+
+    var items = [];
+    Array.prototype.slice.call(fact.querySelectorAll("detalles > detalle")).forEach(function (det) {
+      var qty = parseFloat((txt(det, "cantidad") || "1").replace(",", ".")) || 1;
+      var unitP = parseFloat((txt(det, "precioUnitario") || "0").replace(",", ".")) || 0;
+      var subP = parseFloat((txt(det, "precioTotalSinImpuesto") || String(qty * unitP)).replace(",", ".")) || 0;
+      items.push({
+        code: txt(det, "codigoPrincipal"),
+        name: txt(det, "descripcion") || "Producto",
+        quantity: qty,
+        unitPriceCents: Math.max(0, Math.round(unitP * 100)),
+        totalCents: Math.max(0, Math.round(subP * 100))
+      });
+    });
+    if (!items.length) {
+      items.push({ code: "SRI", name: "Factura SRI " + estab + "-" + pto + "-" + sec, quantity: 1, unitPriceCents: totalCents, totalCents: totalCents });
+    }
+    return {
+      claveAcceso: claveAcceso.slice(0, 49),
+      invoiceNumber: estab + "-" + pto + "-" + sec,
+      issueDate: issueDate,
+      buyerTaxId: buyerTaxId,
+      buyerName: buyerName,
+      totalCents: totalCents,
+      items: items
+    };
+  }
+
+  function hasPerm(perm) {
+    if (!state.user) return false;
+    if (state.user.role === "ADMIN") return true;
+    return Array.isArray(state.user.permissions) && state.user.permissions.indexOf(perm) > -1;
+  }
+
+  function isLocalHost() {
+    return location.hostname === "localhost" || location.hostname === "127.0.0.1" || location.protocol === "file:";
+  }
+
+  function todayStr() {
+    var d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function currentMonthStr() {
+    return todayStr().slice(0, 7);
+  }
+
+  /* ========================================================================
+   * MODO VISTA PREVIA LOCAL (solo localhost cuando no hay PHP/MySQL activo)
+   * ====================================================================== */
+  function seedDemoDb() {
+    var now = Date.now();
+    var month = currentMonthStr();
+    var today = todayStr();
+    var roles = [
+      { code: "ADMIN", name: "Administrador", description: "Control total del sistema, roles, contabilidad y auditoría", permissions: PERMISSION_CATALOG.map(function (p) { return p[0]; }), is_system: 1 },
+      { code: "OPERATOR", name: "Cajero / Operador", description: "Registra ventas en caja, consulta clientes y entrega premios", permissions: ["resumen.ver", "caja.operar", "clientes.ver", "premios.entregar"], is_system: 1 },
+      { code: "CONTADOR", name: "Contador", description: "Gestiona ingresos, egresos, libro diario, balance general y cuadro de caja", permissions: ["resumen.ver", "contabilidad.ver", "contabilidad.registrar"], is_system: 0 },
+      { code: "AUDITOR", name: "Auditor", description: "Solo lectura a auditoría forense, IPs, conciliación y reportes", permissions: ["resumen.ver", "clientes.ver", "contabilidad.ver", "auditoria.ver"], is_system: 1 },
+      { code: "CUSTOMER", name: "Cliente", description: "Tarjeta Diloch, QR personal e historial", permissions: ["wallet.own"], is_system: 1 }
+    ];
+    var staff = [
+      { id: 1, email: "admin@diloch.com", full_name: "Administrador Diloch", phone: "0990000001", role: "ADMIN", branch_id: 1, branch_name: "Vergeles" },
+      { id: 2, email: "caja@diloch.com", full_name: "Cajero Principal", phone: "0990000002", role: "OPERATOR", branch_id: 1, branch_name: "Vergeles" },
+      { id: 3, email: "contador@diloch.com", full_name: "Contador Diloch", phone: "0990000004", role: "CONTADOR", branch_id: 1, branch_name: "Vergeles" },
+      { id: 4, email: "auditor@diloch.com", full_name: "Auditor Diloch", phone: "0990000003", role: "AUDITOR", branch_id: null, branch_name: null }
+    ];
+    var clients = [
+      { id: 101, accountCode: "D001", fullName: "María Pérez", phone: "0991234567", taxId: "0912345678", email: "cliente@ejemplo.com", points: 6, notifyPoints: true, notifyPromos: true },
+      { id: 102, accountCode: "D002", fullName: "José Zambrano", phone: "0987654321", taxId: "0923456789", email: "jose@ejemplo.com", points: 10, notifyPoints: true, notifyPromos: true },
+      { id: 103, accountCode: "D003", fullName: "Lucía Mora", phone: "0974561230", taxId: "0934567890", email: "lucia@ejemplo.com", points: 3, notifyPoints: true, notifyPromos: true }
+    ];
+    var purchases = [];
+    var purchaseItems = [];
+    var journalEntries = [
+      {
+        id: 1, entry_date: month + "-01", entry_kind: "ADJUSTMENT", branch_id: 1, branch_name: "Vergeles",
+        reference: "APERTURA-01", description: "Capital inicial de operación en caja", amount_cents: 50000, status: "POSTED", actor_email: "contador@diloch.com",
+        lines: [
+          { account_code: "101", account_name: "Caja General (Efectivo)", debit_cents: 50000, credit_cents: 0 },
+          { account_code: "301", account_name: "Capital Social", debit_cents: 0, credit_cents: 50000 }
+        ]
+      },
+      {
+        id: 2, entry_date: month + "-02", entry_kind: "EXPENSE", branch_id: 1, branch_name: "Vergeles",
+        reference: "PROV-884", description: "Compra de lote de pollo fresco a granja", amount_cents: 14500, status: "POSTED", actor_email: "contador@diloch.com",
+        lines: [
+          { account_code: "501", account_name: "Costo de Mercadería / Compra de Pollo", debit_cents: 14500, credit_cents: 0 },
+          { account_code: "101", account_name: "Caja General (Efectivo)", debit_cents: 0, credit_cents: 14500 }
+        ]
+      }
+    ];
+
+    var pid = 1;
+    var jid = 3;
+    clients.forEach(function (c, i) {
+      var includeLow = i === 2;
+      var total = c.points + (includeLow ? 1 : 0);
+      for (var k = 0; k < total; k++) {
+        var isLow = includeLow && k === 1;
+        var br = FALLBACK_LOCS[(k + i) % FALLBACK_LOCS.length];
+        var prod = FALLBACK_PRODUCTS[(k + i) % FALLBACK_PRODUCTS.length];
+        var qty = isLow ? 1 : (k % 2) + 1;
+        var cents = isLow ? 820 : prod.unit_price_cents * qty;
+        var dt = new Date(now - (12 - k - i) * 86400000);
+        var dtStr = dt.toISOString().slice(0, 10);
+        purchases.push({
+          id: pid,
+          accountCode: c.accountCode,
+          branchId: br.id,
+          branch_name: br.name,
+          product_name: prod.name,
+          quantity: qty,
+          amount_cents: cents,
+          points_awarded: isLow ? 0 : 1,
+          note: isLow ? "Menos de $10" : "",
+          sri_access_key: "DEMO-" + pid,
+          created_at: dt.toISOString()
+        });
+        purchaseItems.push({
+          purchase_id: pid,
+          product_name: prod.name,
+          quantity: qty,
+          total_cents: cents
+        });
+        journalEntries.push({
+          id: jid++,
+          entry_date: dtStr.slice(0, 7) === month ? dtStr : today,
+          entry_kind: "INCOME",
+          branch_id: br.id,
+          branch_name: br.name,
+          reference: "CAJA-" + pid,
+          description: "Venta Caja #" + pid + ": " + prod.name + " x" + qty + " (" + c.accountCode + ")",
+          amount_cents: cents,
+          status: "POSTED",
+          actor_email: "caja@diloch.com",
+          lines: [
+            { account_code: "101", account_name: "Caja General (Efectivo)", debit_cents: cents, credit_cents: 0 },
+            { account_code: "401", account_name: "Ingresos por Ventas Avícolas", debit_cents: 0, credit_cents: cents }
+          ]
+        });
+        pid++;
+      }
+    });
+
+    var accounts = [
+      { id: 1, code: "101", name: "Caja General (Efectivo)", account_type: "ASSET", normal_balance: "DEBIT" },
+      { id: 2, code: "102", name: "Bancos", account_type: "ASSET", normal_balance: "DEBIT" },
+      { id: 3, code: "103", name: "Inventario de Mercadería Avícola", account_type: "ASSET", normal_balance: "DEBIT" },
+      { id: 4, code: "201", name: "Proveedores por Pagar", account_type: "LIABILITY", normal_balance: "CREDIT" },
+      { id: 5, code: "301", name: "Capital Social", account_type: "EQUITY", normal_balance: "CREDIT" },
+      { id: 6, code: "401", name: "Ingresos por Ventas Avícolas", account_type: "REVENUE", normal_balance: "CREDIT" },
+      { id: 7, code: "402", name: "Otros Ingresos", account_type: "REVENUE", normal_balance: "CREDIT" },
+      { id: 8, code: "501", name: "Costo de Mercadería / Compra de Pollo", account_type: "EXPENSE", normal_balance: "DEBIT" },
+      { id: 9, code: "502", name: "Gastos Operativos (Local, Luz, Agua, Sueldos)", account_type: "EXPENSE", normal_balance: "DEBIT" }
+    ];
+
+    return {
+      currentUser: null,
+      branches: JSON.parse(JSON.stringify(FALLBACK_LOCS)),
+      products: JSON.parse(JSON.stringify(FALLBACK_PRODUCTS)),
+      roles: roles,
+      staff: staff,
+      clients: clients,
+      purchases: purchases,
+      purchaseItems: purchaseItems,
+      redemptions: [],
+      rewardOptions: [
+        { id: 1, title: "Pollo entero", points_required: 10 },
+        { id: 2, title: "Bandeja de alitas", points_required: 10 },
+        { id: 3, title: "Descuento de $5 en tu próxima compra", points_required: 10 }
+      ],
+      accounts: accounts,
+      journalEntries: journalEntries,
+      cashClosures: [],
+      runs: [
+        { id: 1, created_at: new Date(now).toISOString(), executed_by_name: "Administrador Diloch", total_wallets_checked: 3, mismatched_wallets: 0, status: "MATCHED" }
+      ],
+      auditLogs: [
+        { id: 3, created_at: new Date(now - 120000).toISOString(), actor_email: "caja@diloch.com", actor_role: "OPERATOR", event_category: "TRANSACTION", action: "PURCHASE_RECORDED", details_text: "Ejemplo alerta: venta registrada fuera de IP autorizada", branch_name: "Vergeles", ip_address: "190.152.44.19", ip_authorized: 0 },
+        { id: 2, created_at: new Date(now - 300000).toISOString(), actor_email: "caja@diloch.com", actor_role: "OPERATOR", event_category: "CLICK", action: "UI_CLICK", details_text: "Clic en: Caja", branch_name: "Vergeles", ip_address: "127.0.0.1", ip_authorized: 1 },
+        { id: 1, created_at: new Date(now - 600000).toISOString(), actor_email: "admin@diloch.com", actor_role: "ADMIN", event_category: "AUTH", action: "LOGIN_SUCCESS", details_text: "Inicio de sesión (ADMIN)", branch_name: "Vergeles", ip_address: "127.0.0.1", ip_authorized: 1 }
+      ]
+    };
+  }
+
+  function loadDemoDb() {
+    var db = null;
+    try { db = JSON.parse(localStorage.getItem(DEMO_STORAGE_KEY)); } catch (e) {}
+    if (!db || !Array.isArray(db.roles) || !Array.isArray(db.journalEntries)) {
+      db = seedDemoDb();
+      saveDemoDb(db);
+    }
+    return db;
+  }
+
+  function saveDemoDb(db) {
+    try { localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(db)); } catch (e) {}
+  }
+
+  function normalizeCode(raw) {
+    return String(raw || "").trim().toUpperCase().replace(/^DILOCH-/, "");
+  }
+
+  function getRolePerms(db, roleCode) {
+    var r = db.roles.filter(function (x) { return x.code === roleCode; })[0];
+    return r ? r.permissions : [];
+  }
+
+  function pushDemoAudit(db, user, cat, action, details, branchId) {
+    var br = db.branches.filter(function (b) { return b.id === Number(branchId); })[0];
+    var allowed = !br || String(br.allowed_ips || "").split(",").map(function (s) { return s.trim(); }).indexOf("127.0.0.1") > -1;
+    db.auditLogs.unshift({
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      created_at: new Date().toISOString(),
+      actor_email: user ? user.email : "sistema",
+      actor_role: user ? user.role : "-",
+      event_category: cat,
+      action: action,
+      details_text: details,
+      branch_name: br ? br.name : "-",
+      ip_address: "127.0.0.1",
+      ip_authorized: allowed ? 1 : 0
+    });
+    if (db.auditLogs.length > 250) db.auditLogs = db.auditLogs.slice(0, 250);
+  }
+
+  function demoApi(url, opts) {
+    var db = loadDemoDb();
+    var body = opts && opts.body ? JSON.parse(opts.body) : {};
+    var parsed = new URL(url, location.origin);
+    var path = parsed.pathname.split("/").pop();
+    var action = parsed.searchParams.get("action") || "";
+
+    function fail(status, msg) {
+      var err = new Error(msg);
+      err.status = status;
+      return Promise.reject(err);
+    }
+
+    if (path === "public.php") {
+      return Promise.resolve({
+        branches: db.branches,
+        products: db.products,
+        rewardOptions: db.rewardOptions,
+        pointsPerCard: 10,
+        minPurchaseDollars: 10
+      });
+    }
+
+    if (path === "auth.php") {
+      if (action === "me") {
+        if (!db.currentUser) return fail(401, "No autenticado.");
+        db.currentUser.permissions = getRolePerms(db, db.currentUser.role);
+        return Promise.resolve({ user: db.currentUser });
+      }
+      if (action === "logout") {
+        if (db.currentUser) pushDemoAudit(db, db.currentUser, "AUTH", "LOGOUT", "Cierre de sesión", db.currentUser.branchId);
+        db.currentUser = null;
+        saveDemoDb(db);
+        return Promise.resolve({ ok: true });
+      }
+      if (action === "recover") {
+        return Promise.resolve({ message: "Revisa tu correo: te enviamos el enlace (vista previa local)." });
+      }
+      if (action === "login") {
+        var em = String(body.email || "").trim().toLowerCase();
+        var staffHit = db.staff.filter(function (s) { return s.email.toLowerCase() === em; })[0];
+        if (staffHit) {
+          db.currentUser = {
+            id: staffHit.id,
+            email: staffHit.email,
+            fullName: staffHit.full_name,
+            phone: staffHit.phone || "",
+            role: staffHit.role,
+            branchId: staffHit.branch_id,
+            permissions: getRolePerms(db, staffHit.role),
+            notifyPoints: true,
+            notifyPromos: true
+          };
+          pushDemoAudit(db, db.currentUser, "AUTH", "LOGIN_SUCCESS", "Inicio de sesión (" + staffHit.role + ")", staffHit.branch_id);
+          saveDemoDb(db);
+          return Promise.resolve({ user: db.currentUser });
+        }
+        var found = db.clients.filter(function (c) { return c.email.toLowerCase() === em; })[0];
+        if (!found) return fail(401, "No encontramos esa cuenta. Usa cliente@ejemplo.com, admin@diloch.com o crea una cuenta nueva.");
+        db.currentUser = {
+          id: found.id, email: found.email, fullName: found.fullName, phone: found.phone, taxId: found.taxId || "",
+          role: "CUSTOMER", permissions: getRolePerms(db, "CUSTOMER"),
+          notifyPoints: found.notifyPoints, notifyPromos: found.notifyPromos, accountCode: found.accountCode
+        };
+        pushDemoAudit(db, db.currentUser, "AUTH", "LOGIN_SUCCESS", "Inicio de sesión cliente", null);
+        saveDemoDb(db);
+        return Promise.resolve({ user: db.currentUser });
+      }
+      if (action === "register") {
+        var rem = String(body.email || "").trim().toLowerCase();
+        if (db.clients.some(function (c) { return c.email.toLowerCase() === rem; })) {
+          return fail(409, "Ese correo ya tiene una cuenta registrada.");
+        }
+        var nextNum = db.clients.length + 1;
+        var code = "D" + ("00" + nextNum).slice(-3);
+        var cleanTax = String(body.taxId || "").replace(/\D+/g, "");
+        var newClient = {
+          id: 100 + nextNum, accountCode: code,
+          fullName: String(body.fullName || "").trim(),
+          phone: String(body.phone || "").trim(),
+          taxId: cleanTax,
+          email: rem, points: 0, notifyPoints: true, notifyPromos: true
+        };
+        db.clients.push(newClient);
+        db.currentUser = {
+          id: newClient.id, email: newClient.email, fullName: newClient.fullName, phone: newClient.phone, taxId: cleanTax,
+          role: "CUSTOMER", permissions: getRolePerms(db, "CUSTOMER"),
+          notifyPoints: true, notifyPromos: true, accountCode: code
+        };
+        pushDemoAudit(db, db.currentUser, "AUTH", "USER_REGISTERED", "Registro de cliente (" + code + ")", null);
+        saveDemoDb(db);
+        return Promise.resolve({ user: db.currentUser });
+      }
+    }
+
+    if (path === "wallet.php") {
+      if (!db.currentUser) return fail(401, "No autenticado.");
+      var me = db.clients.filter(function (c) { return c.id === db.currentUser.id; })[0];
+      if (!me) return fail(404, "Billetera no encontrada.");
+
+      if (action === "me") {
+        var myPurchases = db.purchases.filter(function (p) { return p.accountCode === me.accountCode; }).slice().reverse();
+        var myReds = db.redemptions.filter(function (r) { return r.accountCode === me.accountCode; });
+        return Promise.resolve({
+          user: db.currentUser,
+          wallet: { id: me.id, accountCode: me.accountCode, qrPayload: "DILOCH-" + me.accountCode, currentBalance: me.points, unitLabel: "PTS", status: "ACTIVE" },
+          purchases: myPurchases,
+          redemptions: myReds.filter(function (r) { return r.status === "COMPLETED"; }).slice().reverse(),
+          pendingRedemption: myReds.filter(function (r) { return r.status === "PENDING_PICKUP"; })[0] || null,
+          rewardOptions: db.rewardOptions,
+          pointsPerCard: 10,
+          minPurchaseDollars: 10
+        });
+      }
+      if (action === "select-reward") {
+        if (me.points < 10) return fail(400, "Necesitas 10 puntos para elegir tu premio.");
+        var opt = db.rewardOptions.filter(function (o) { return o.id === Number(body.rewardOptionId); })[0];
+        if (!opt) return fail(404, "Premio no encontrado.");
+        var ex = db.redemptions.filter(function (r) { return r.accountCode === me.accountCode && r.status === "PENDING_PICKUP"; })[0];
+        if (!ex) {
+          ex = {
+            id: Date.now(), accountCode: me.accountCode, customer_name: me.fullName,
+            voucher_code: "CANJE-" + Math.random().toString(16).slice(2, 8).toUpperCase(),
+            reward_title: opt.title, status: "PENDING_PICKUP",
+            created_at: new Date().toISOString(), delivered_at: null, branch_name: null
+          };
+          db.redemptions.push(ex);
+          pushDemoAudit(db, db.currentUser, "TRANSACTION", "REWARD_SELECTED", "Eligió premio: " + opt.title, null);
+          saveDemoDb(db);
+        }
+        return Promise.resolve({ redemption: ex });
+      }
+      if (action === "profile") {
+        if (body.fullName !== undefined) { me.fullName = body.fullName; db.currentUser.fullName = body.fullName; }
+        if (body.phone !== undefined) { me.phone = body.phone; db.currentUser.phone = body.phone; }
+        if (body.taxId !== undefined) { me.taxId = String(body.taxId || "").replace(/\D+/g, ""); db.currentUser.taxId = me.taxId; }
+        if (body.email !== undefined) { me.email = body.email; db.currentUser.email = body.email; }
+        if (body.notifyPoints !== undefined) { me.notifyPoints = !!body.notifyPoints; db.currentUser.notifyPoints = !!body.notifyPoints; }
+        if (body.notifyPromos !== undefined) { me.notifyPromos = !!body.notifyPromos; db.currentUser.notifyPromos = !!body.notifyPromos; }
+        saveDemoDb(db);
+        return Promise.resolve({ ok: true });
+      }
+      if (action === "password") {
+        return Promise.resolve({ ok: true });
+      }
+    }
+
+    if (path === "admin.php") {
+      if (action === "track") {
+        if (db.currentUser) {
+          pushDemoAudit(db, db.currentUser, "CLICK", "UI_CLICK", "Clic en: " + String(body.label || body.target || ""), body.branchId);
+          saveDemoDb(db);
+        }
+        return Promise.resolve({ ok: true });
+      }
+      if (!db.currentUser || db.currentUser.role === "CUSTOMER") return fail(403, "Acceso denegado.");
+
+      if (action === "overview") {
+        var q = String(parsed.searchParams.get("q") || "").trim().toLowerCase();
+        var branchStats = db.branches.map(function (b) {
+          var list = db.purchases.filter(function (p) { return p.branchId === b.id; });
+          return {
+            branchId: b.id, branchName: b.name,
+            purchaseCount: list.length,
+            totalAmountCents: list.reduce(function (a, p) { return a + p.amount_cents; }, 0),
+            totalPointsAwarded: list.reduce(function (a, p) { return a + p.points_awarded; }, 0)
+          };
+        });
+        var prodMap = {};
+        var sourceItems = Array.isArray(db.purchaseItems) && db.purchaseItems.length ? db.purchaseItems : db.purchases;
+        sourceItems.forEach(function (it) {
+          var pn = it.product_name || "Factura SRI";
+          if (!prodMap[pn]) prodMap[pn] = { productName: pn, unitsSold: 0, orderCount: 0, totalAmountCents: 0 };
+          prodMap[pn].unitsSold += Number(it.quantity || 1);
+          prodMap[pn].orderCount += 1;
+          prodMap[pn].totalAmountCents += Number(it.total_cents || it.amount_cents || 0);
+        });
+        var productStats = Object.keys(prodMap).map(function (k) { return prodMap[k]; })
+          .sort(function (a, b) { return b.unitsSold - a.unitsSold || b.totalAmountCents - a.totalAmountCents; });
+
+        var dayMap = {};
+        db.purchases.forEach(function (p) {
+          var dKey = String(p.created_at || "").slice(0, 10) || todayStr();
+          if (!dayMap[dKey]) dayMap[dKey] = { saleDate: dKey, orderCount: 0, totalAmountCents: 0 };
+          dayMap[dKey].orderCount += 1;
+          dayMap[dKey].totalAmountCents += Number(p.amount_cents || 0);
+        });
+        var dailySales = Object.keys(dayMap).sort().slice(-7).map(function (k) { return dayMap[k]; });
+
+        var clients = db.clients.map(function (c) {
+          var ps = db.purchases.filter(function (p) { return p.accountCode === c.accountCode; });
+          var spent = ps.reduce(function (a, p) { return a + p.amount_cents; }, 0);
+          var pend = db.redemptions.filter(function (r) { return r.accountCode === c.accountCode && r.status === "PENDING_PICKUP"; })[0];
+          return {
+            walletId: c.id, accountCode: c.accountCode, points: c.points, walletStatus: "ACTIVE",
+            fullName: c.fullName, phone: c.phone, email: c.email,
+            purchaseCount: ps.length, totalSpentCents: spent,
+            pendingRewardTitle: pend ? pend.reward_title : null
+          };
+        }).filter(function (c) {
+          return !q || (c.fullName + " " + c.email + " " + c.phone + " " + c.accountCode).toLowerCase().indexOf(q) > -1;
+        });
+
+        var recent = db.purchases.slice(-12).reverse().map(function (p) {
+          var c = db.clients.filter(function (x) { return x.accountCode === p.accountCode; })[0];
+          return Object.assign({}, p, { customer_name: c ? c.fullName : "-", account_code: p.accountCode });
+        });
+        var pendReds = db.redemptions.filter(function (r) { return r.status === "PENDING_PICKUP"; }).map(function (r) {
+          return Object.assign({}, r, { account_code: r.accountCode });
+        });
+        var delivReds = db.redemptions.filter(function (r) { return r.status === "COMPLETED"; }).slice().reverse();
+        var totalSales = db.purchases.reduce(function (a, p) { return a + p.amount_cents; }, 0);
+        var totalPts = db.purchases.reduce(function (a, p) { return a + p.points_awarded; }, 0);
+
+        return Promise.resolve({
+          branches: db.branches,
+          products: db.products,
+          kpis: {
+            totalClients: db.clients.length,
+            totalPurchases: db.purchases.length,
+            totalSalesCents: totalSales,
+            avgTicketCents: db.purchases.length ? Math.round(totalSales / db.purchases.length) : 0,
+            topProductName: productStats[0] ? productStats[0].productName : "Sin ventas aún",
+            topProductUnits: productStats[0] ? productStats[0].unitsSold : 0,
+            totalPointsIssued: totalPts,
+            deliveredRewards: delivReds.length,
+            pendingRewards: pendReds.length
+          },
+          branchStats: branchStats,
+          productStats: productStats,
+          dailySales: dailySales,
+          recentPurchases: recent,
+          clients: clients,
+          pendingRedemptions: pendReds,
+          deliveredRedemptions: delivReds,
+          rewardOptions: db.rewardOptions
+        });
+      }
+
+      if (action === "client") {
+        var codeParam = normalizeCode(parsed.searchParams.get("code"));
+        var cl = db.clients.filter(function (c) { return c.accountCode === codeParam; })[0];
+        if (!cl) return fail(404, "Cliente no encontrado.");
+        var ps2 = db.purchases.filter(function (p) { return p.accountCode === cl.accountCode; }).slice().reverse();
+        var reds2 = db.redemptions.filter(function (r) { return r.accountCode === cl.accountCode; });
+        return Promise.resolve({
+          client: {
+            walletId: cl.id, accountCode: cl.accountCode, points: cl.points, status: "ACTIVE",
+            fullName: cl.fullName, phone: cl.phone, email: cl.email,
+            totalSpentCents: ps2.reduce(function (a, p) { return a + p.amount_cents; }, 0),
+            pendingRedemption: reds2.filter(function (r) { return r.status === "PENDING_PICKUP"; })[0] || null,
+            deliveredRedemptions: reds2.filter(function (r) { return r.status === "COMPLETED"; })
+          },
+          purchases: ps2
+        });
+      }
+
+      if (action === "import_xml") {
+        var parsedXml;
+        try {
+          parsedXml = parseSriXmlClient(body.xml || "");
+        } catch (errXml) {
+          return fail(400, errXml.message);
+        }
+        var dup = db.purchases.filter(function (p) { return p.sri_access_key === parsedXml.claveAcceso; })[0];
+        if (dup) {
+          var dupCl = db.clients.filter(function (c) { return c.accountCode === dup.accountCode; })[0];
+          return Promise.resolve({
+            replayed: true,
+            invoiceNumber: parsedXml.invoiceNumber,
+            claveAcceso: parsedXml.claveAcceso,
+            accountCode: dup.accountCode,
+            pointsAwarded: dup.points_awarded,
+            pointsAfter: dupCl ? dupCl.points : 0,
+            note: "Factura SRI ya registrada anteriormente",
+            totalCents: dup.amount_cents
+          });
+        }
+
+        var brX = db.branches.filter(function (b) { return b.id === Number(body.branchId); })[0] || db.branches[0];
+        var clX = null;
+        if (body.customerCode && String(body.customerCode).trim() !== "") {
+          var xc = normalizeCode(body.customerCode);
+          clX = db.clients.filter(function (c) { return c.accountCode === xc; })[0];
+        } else if (parsedXml.buyerTaxId && parsedXml.buyerTaxId !== "9999999999999") {
+          clX = db.clients.filter(function (c) { return c.taxId === parsedXml.buyerTaxId; })[0];
+        }
+        if (!clX) {
+          return fail(404, "No encontramos tarjeta asociada a la cédula/RUC " + (parsedXml.buyerTaxId || "consumidor final") + ". Escanea el QR del cliente arriba y vuelve a subir.");
+        }
+
+        var hasPendX = db.redemptions.some(function (r) { return r.accountCode === clX.accountCode && r.status === "PENDING_PICKUP"; });
+        var awardedX = 0;
+        var noteX = "";
+        if (clX.points >= 10 || hasPendX) {
+          noteX = "Tarjeta llena: canjea tu premio";
+        } else if (parsedXml.totalCents >= 1000) {
+          awardedX = 1;
+          clX.points += 1;
+        } else {
+          noteX = "Menos de $10";
+        }
+
+        var pIdX = db.purchases.length + 1;
+        var firstIt = parsedXml.items[0];
+        var summaryProdX = parsedXml.items.length > 1 ? firstIt.name + " (+" + (parsedXml.items.length - 1) + " más)" : firstIt.name;
+        var totalUnitsX = parsedXml.items.reduce(function (a, i) { return a + Math.max(1, Math.round(i.quantity)); }, 0);
+
+        db.purchases.push({
+          id: pIdX, accountCode: clX.accountCode, branchId: brX.id, branch_name: brX.name,
+          product_name: summaryProdX, quantity: totalUnitsX, amount_cents: parsedXml.totalCents,
+          points_awarded: awardedX, note: noteX, sri_access_key: parsedXml.claveAcceso,
+          invoice_number: parsedXml.invoiceNumber, created_at: new Date().toISOString()
+        });
+        if (!Array.isArray(db.purchaseItems)) db.purchaseItems = [];
+        parsedXml.items.forEach(function (it) {
+          db.purchaseItems.push({ purchase_id: pIdX, product_name: it.name, quantity: it.quantity, total_cents: it.totalCents });
+        });
+
+        db.journalEntries.unshift({
+          id: Date.now(), entry_date: parsedXml.issueDate || todayStr(), entry_kind: "INCOME",
+          branch_id: brX.id, branch_name: brX.name, reference: parsedXml.invoiceNumber,
+          description: "Factura SRI " + parsedXml.invoiceNumber + " (" + clX.accountCode + ") - " + summaryProdX,
+          amount_cents: parsedXml.totalCents, status: "POSTED", actor_email: db.currentUser.email,
+          lines: [
+            { account_code: "101", account_name: "Caja General (Efectivo)", debit_cents: parsedXml.totalCents, credit_cents: 0 },
+            { account_code: "401", account_name: "Ingresos por Ventas Avícolas", debit_cents: 0, credit_cents: parsedXml.totalCents }
+          ]
+        });
+        pushDemoAudit(db, db.currentUser, "TRANSACTION", "SRI_XML_IMPORTED",
+          "Importó XML SRI " + parsedXml.invoiceNumber + " (" + money(parsedXml.totalCents) + ") -> " + clX.accountCode + " (+" + awardedX + " pt)", brX.id);
+        saveDemoDb(db);
+
+        return Promise.resolve({
+          replayed: false, purchaseId: pIdX, invoiceNumber: parsedXml.invoiceNumber,
+          claveAcceso: parsedXml.claveAcceso, accountCode: clX.accountCode,
+          pointsAwarded: awardedX, pointsAfter: clX.points, note: noteX,
+          totalCents: parsedXml.totalCents, itemsCount: parsedXml.items.length
+        });
+      }
+
+      if (action === "caja") {
+        var cCode = normalizeCode(body.customerCode);
+        var cl3 = db.clients.filter(function (c) { return c.accountCode === cCode; })[0];
+        if (!cl3) return fail(404, "No encontramos ese código.");
+        var br3 = db.branches.filter(function (b) { return b.id === Number(body.branchId); })[0] || db.branches[0];
+        var prod3 = db.products.filter(function (p) { return p.id === Number(body.productId); })[0];
+        var pName3 = prod3 ? prod3.name : (body.productName || "Compra general");
+        var qty3 = Math.max(1, Number(body.quantity || 1));
+        var cents3 = Math.round(Number(body.amountDollars || 0) * 100);
+        var hasPend = db.redemptions.some(function (r) { return r.accountCode === cl3.accountCode && r.status === "PENDING_PICKUP"; });
+        var awarded = 0;
+        var note = "";
+        if (cl3.points >= 10 || hasPend) {
+          note = "Tarjeta llena: canjea tu premio";
+        } else if (cents3 >= 1000) {
+          awarded = 1;
+          cl3.points += 1;
+        } else {
+          note = "Menos de $10";
+        }
+        var newId = db.purchases.length + 1;
+        var newP = {
+          id: newId, accountCode: cl3.accountCode, branchId: br3.id, branch_name: br3.name,
+          product_name: pName3, quantity: qty3, amount_cents: cents3,
+          points_awarded: awarded, note: note, created_at: new Date().toISOString()
+        };
+        db.purchases.push(newP);
+        db.journalEntries.unshift({
+          id: Date.now(), entry_date: todayStr(), entry_kind: "INCOME",
+          branch_id: br3.id, branch_name: br3.name, reference: "CAJA-" + newId,
+          description: "Venta Caja #" + newId + ": " + pName3 + " x" + qty3 + " (" + cl3.accountCode + ")",
+          amount_cents: cents3, status: "POSTED", actor_email: db.currentUser.email,
+          lines: [
+            { account_code: "101", account_name: "Caja General (Efectivo)", debit_cents: cents3, credit_cents: 0 },
+            { account_code: "401", account_name: "Ingresos por Ventas Avícolas", debit_cents: 0, credit_cents: cents3 }
+          ]
+        });
+        pushDemoAudit(db, db.currentUser, "TRANSACTION", "PURCHASE_RECORDED",
+          "Venta #" + newId + " en " + br3.name + ": " + pName3 + " x" + qty3 + " (" + money(cents3) + ") -> " + cl3.accountCode, br3.id);
+        saveDemoDb(db);
+        return Promise.resolve({ purchase: { id: newP.id, pointsAwarded: awarded, note: note }, pointsAfter: cl3.points });
+      }
+
+      if (action === "deliver") {
+        var rItem = db.redemptions.filter(function (r) { return r.id === Number(body.redemptionId); })[0];
+        if (!rItem) return fail(404, "Canje no encontrado.");
+        var cl4 = db.clients.filter(function (c) { return c.accountCode === rItem.accountCode; })[0];
+        var br4 = db.branches.filter(function (b) { return b.id === Number(body.branchId); })[0] || db.branches[0];
+        rItem.status = "COMPLETED";
+        rItem.branch_name = br4.name;
+        rItem.delivered_at = new Date().toISOString();
+        if (cl4) cl4.points = 0;
+        pushDemoAudit(db, db.currentUser, "TRANSACTION", "REDEMPTION_DELIVERED", "Entregó premio '" + rItem.reward_title + "' en " + br4.name, br4.id);
+        saveDemoDb(db);
+        return Promise.resolve({ ok: true });
+      }
+
+      if (action === "options") {
+        db.rewardOptions = (body.options || []).map(function (t, i) { return { id: i + 1, title: t, points_required: 10 }; });
+        pushDemoAudit(db, db.currentUser, "ADMIN", "REWARD_OPTIONS_UPDATED", "Actualizó opciones de premios", null);
+        saveDemoDb(db);
+        return Promise.resolve({ ok: true });
+      }
+
+      if (action === "roles") {
+        if (!opts || !opts.method || opts.method === "GET") {
+          return Promise.resolve({ roles: db.roles, staff: db.staff, branches: db.branches });
+        }
+        if (opts.method === "POST") {
+          var codeR = String(body.code || "").trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+          if (codeR.length < 2 || !body.name || !Array.isArray(body.permissions) || !body.permissions.length) {
+            return fail(400, "Completa código, nombre y al menos un permiso.");
+          }
+          if (db.roles.some(function (r) { return r.code === codeR; })) return fail(409, "Ese código de rol ya existe.");
+          db.roles.push({ code: codeR, name: body.name, description: body.description || "", permissions: body.permissions, is_system: 0 });
+          pushDemoAudit(db, db.currentUser, "ADMIN", "ROLE_CREATED", "Creó rol " + body.name + " (" + codeR + ")", null);
+          saveDemoDb(db);
+          return Promise.resolve({ ok: true, code: codeR });
+        }
+      }
+
+      if (action === "staff_user") {
+        var emS = String(body.email || "").trim().toLowerCase();
+        if (db.staff.some(function (s) { return s.email.toLowerCase() === emS; })) return fail(409, "Ese correo ya existe.");
+        var brS = db.branches.filter(function (b) { return b.id === Number(body.branchId); })[0];
+        db.staff.push({
+          id: Date.now(), email: emS, full_name: body.fullName, phone: "",
+          role: body.role, branch_id: brS ? brS.id : null, branch_name: brS ? brS.name : null
+        });
+        pushDemoAudit(db, db.currentUser, "ADMIN", "STAFF_USER_CREATED", "Creó usuario interno " + emS + " (" + body.role + ")", brS ? brS.id : null);
+        saveDemoDb(db);
+        return Promise.resolve({ ok: true });
+      }
+
+      if (action === "staff_role") {
+        var stU = db.staff.filter(function (s) { return s.id === Number(body.userId); })[0];
+        if (!stU) return fail(404, "Usuario no encontrado.");
+        stU.role = body.role;
+        pushDemoAudit(db, db.currentUser, "SECURITY", "USER_ROLE_CHANGED", "Cambió rol de " + stU.email + " a " + body.role, null);
+        saveDemoDb(db);
+        return Promise.resolve({ ok: true });
+      }
+
+      if (action === "branch_ips") {
+        var brI = db.branches.filter(function (b) { return b.id === Number(body.branchId); })[0];
+        if (!brI) return fail(404, "Sucursal no encontrada.");
+        brI.allowed_ips = body.allowedIps;
+        pushDemoAudit(db, db.currentUser, "SECURITY", "BRANCH_IPS_UPDATED", "Actualizó IPs autorizadas de " + brI.name + ": " + body.allowedIps, brI.id);
+        saveDemoDb(db);
+        return Promise.resolve({ ok: true });
+      }
+
+      if (action === "audit") {
+        var uF = String(parsed.searchParams.get("user") || "").trim().toLowerCase();
+        var catF = String(parsed.searchParams.get("category") || "ALL").toUpperCase();
+        var susp = parsed.searchParams.get("onlySuspicious") === "1";
+        var filteredLogs = db.auditLogs.filter(function (l) {
+          if (uF && String(l.actor_email || "").toLowerCase().indexOf(uF) === -1) return false;
+          if (catF !== "ALL" && l.event_category !== catF) return false;
+          if (susp && Number(l.ip_authorized) === 1) return false;
+          return true;
+        });
+        return Promise.resolve({ runs: db.runs, auditLogs: filteredLogs, currentIp: "127.0.0.1" });
+      }
+
+      if (action === "reconcile") {
+        var run = { id: Date.now(), created_at: new Date().toISOString(), executed_by_name: db.currentUser.fullName, total_wallets_checked: db.clients.length, mismatched_wallets: 0, status: "MATCHED" };
+        db.runs.unshift(run);
+        pushDemoAudit(db, db.currentUser, "ADMIN", "RECONCILIATION_RUN", "Ejecutó conciliación de billetera: MATCHED", null);
+        saveDemoDb(db);
+        return Promise.resolve({ result: run });
+      }
+    }
+
+    if (path === "accounting.php") {
+      if (!db.currentUser || !hasPerm("contabilidad.ver")) return fail(403, "Sin permiso contable.");
+      if (action === "summary") {
+        var month = parsed.searchParams.get("month") || currentMonthStr();
+        var bParam = parsed.searchParams.get("branchId") || "ALL";
+        var bNum = /^\d+$/.test(bParam) ? Number(bParam) : null;
+
+        var monthEntries = db.journalEntries.filter(function (e) {
+          if (String(e.entry_date || "").slice(0, 7) !== month) return false;
+          if (bNum !== null && Number(e.branch_id) !== bNum) return false;
+          return true;
+        });
+
+        var cashIn = 0;
+        var cashOut = 0;
+        var monthIncome = 0;
+        var monthExpense = 0;
+
+        monthEntries.forEach(function (e) {
+          if (e.status !== "POSTED") return;
+          if (e.entry_kind === "INCOME") { cashIn += e.amount_cents; monthIncome += e.amount_cents; }
+          if (e.entry_kind === "EXPENSE") { cashOut += e.amount_cents; monthExpense += e.amount_cents; }
+        });
+
+        var accTotals = {};
+        db.accounts.forEach(function (a) { accTotals[a.code] = { deb: 0, cred: 0 }; });
+        db.journalEntries.forEach(function (e) {
+          if (e.status !== "POSTED") return;
+          if (String(e.entry_date || "").slice(0, 7) > month) return;
+          if (bNum !== null && Number(e.branch_id) !== bNum) return;
+          (e.lines || []).forEach(function (l) {
+            if (!accTotals[l.account_code]) accTotals[l.account_code] = { deb: 0, cred: 0 };
+            accTotals[l.account_code].deb += Number(l.debit_cents || 0);
+            accTotals[l.account_code].cred += Number(l.credit_cents || 0);
+          });
+        });
+
+        var assets = [];
+        var liabilities = [];
+        var equity = [];
+        var totA = 0;
+        var totL = 0;
+        var totE = 0;
+        var accInc = 0;
+        var accExp = 0;
+        db.accounts.forEach(function (a) {
+          var t = accTotals[a.code] || { deb: 0, cred: 0 };
+          var bal = a.normal_balance === "DEBIT" ? (t.deb - t.cred) : (t.cred - t.deb);
+          if (a.account_type === "ASSET") { assets.push({ code: a.code, name: a.name, balanceCents: bal }); totA += bal; }
+          if (a.account_type === "LIABILITY") { liabilities.push({ code: a.code, name: a.name, balanceCents: bal }); totL += bal; }
+          if (a.account_type === "EQUITY") { equity.push({ code: a.code, name: a.name, balanceCents: bal }); totE += bal; }
+          if (a.account_type === "REVENUE") accInc += (t.cred - t.deb);
+          if (a.account_type === "EXPENSE") accExp += (t.deb - t.cred);
+        });
+        var retained = accInc - accExp;
+
+        var closures = db.cashClosures.filter(function (c) {
+          if (String(c.closure_date || "").slice(0, 7) !== month) return false;
+          if (bNum !== null && Number(c.branch_id) !== bNum) return false;
+          return true;
+        });
+
+        return Promise.resolve({
+          month: month,
+          accounts: db.accounts,
+          journalEntries: monthEntries,
+          cashBox: { incomeCents: cashIn, expenseCents: cashOut, netCashCents: cashIn - cashOut, closures: closures },
+          incomeStatement: { incomeCents: monthIncome, expenseCents: monthExpense, netProfitCents: monthIncome - monthExpense },
+          balanceSheet: {
+            assets: assets, liabilities: liabilities, equity: equity,
+            retainedEarningsCents: retained, totalAssetsCents: totA, totalLiabilitiesCents: totL, totalEquityCents: totE + retained
+          }
+        });
+      }
+
+      if (action === "entry") {
+        var centsE = Math.round(Number(body.amountDollars || 0) * 100);
+        if (centsE <= 0 || !body.description) return fail(400, "Descripción y monto válidos requeridos.");
+        var brE = db.branches.filter(function (b) { return b.id === Number(body.branchId); })[0];
+        var dAcc = db.accounts.filter(function (a) { return a.code === body.debitAccountCode; })[0];
+        var cAcc = db.accounts.filter(function (a) { return a.code === body.creditAccountCode; })[0];
+        if (!dAcc || !cAcc || dAcc.code === cAcc.code) return fail(400, "Cuentas contables inválidas o repetidas.");
+        var je = {
+          id: Date.now(), entry_date: body.entryDate || todayStr(), entry_kind: body.entryKind,
+          branch_id: brE ? brE.id : null, branch_name: brE ? brE.name : "General",
+          reference: body.reference || "", description: body.description,
+          amount_cents: centsE, status: "POSTED", actor_email: db.currentUser.email,
+          lines: [
+            { account_code: dAcc.code, account_name: dAcc.name, debit_cents: centsE, credit_cents: 0 },
+            { account_code: cAcc.code, account_name: cAcc.name, debit_cents: 0, credit_cents: centsE }
+          ]
+        };
+        db.journalEntries.unshift(je);
+        pushDemoAudit(db, db.currentUser, "ACCOUNTING", "ACCOUNTING_ENTRY_POSTED", "Asiento " + body.entryKind + " " + money(centsE) + ": " + body.description, brE ? brE.id : null);
+        saveDemoDb(db);
+        return Promise.resolve({ id: je.id, ok: true });
+      }
+
+      if (action === "void") {
+        var jeV = db.journalEntries.filter(function (j) { return j.id === Number(body.entryId); })[0];
+        if (!jeV) return fail(404, "Asiento no encontrado.");
+        jeV.status = "VOIDED";
+        pushDemoAudit(db, db.currentUser, "ACCOUNTING", "ACCOUNTING_ENTRY_VOIDED", "Anuló asiento #" + jeV.id, jeV.branch_id);
+        saveDemoDb(db);
+        return Promise.resolve({ ok: true });
+      }
+
+      if (action === "cash_close") {
+        var brC = db.branches.filter(function (b) { return b.id === Number(body.branchId); })[0] || db.branches[0];
+        var dtC = body.closureDate || todayStr();
+        var openC = Math.round(Number(body.openingDollars || 0) * 100);
+        var countedC = Math.round(Number(body.countedDollars || 0) * 100);
+        var inC = 0;
+        var outC = 0;
+        db.journalEntries.forEach(function (j) {
+          if (j.status !== "POSTED" || j.entry_date !== dtC || Number(j.branch_id) !== brC.id) return;
+          if (j.entry_kind === "INCOME") inC += j.amount_cents;
+          if (j.entry_kind === "EXPENSE") outC += j.amount_cents;
+        });
+        var expC = openC + inC - outC;
+        var diffC = countedC - expC;
+        db.cashClosures.unshift({
+          id: Date.now(), closure_date: dtC, branch_id: brC.id, branch_name: brC.name,
+          opening_balance_cents: openC, cash_income_cents: inC, cash_expense_cents: outC,
+          expected_balance_cents: expC, counted_balance_cents: countedC, difference_cents: diffC,
+          notes: body.notes || "", closed_by_name: db.currentUser.fullName
+        });
+        pushDemoAudit(db, db.currentUser, "ACCOUNTING", "CASH_CLOSURE_RECORDED", "Cierre de caja " + dtC + " en " + brC.name, brC.id);
+        saveDemoDb(db);
+        return Promise.resolve({ ok: true, differenceCents: diffC });
+      }
+    }
+
+    return fail(404, "Endpoint no encontrado.");
+  }
+
+  function api(url, opts) {
+    if (state.demoMode) {
+      return demoApi(url, opts);
+    }
+    var options = Object.assign({ credentials: "same-origin", headers: {} }, opts || {});
+    if (options.body && !options.headers["Content-Type"]) {
+      options.headers["Content-Type"] = "application/json";
+    }
+    return fetch(url, options).then(function (res) {
+      return res.text().then(function (text) {
+        var data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch (e) {
+          if (isLocalHost()) {
+            state.demoMode = true;
+            return demoApi(url, opts);
+          }
+          throw new Error("Respuesta inválida del servidor.");
+        }
+        if (res.status === 501 && data.staticPreview && isLocalHost()) {
+          state.demoMode = true;
+          return demoApi(url, opts);
+        }
+        if (!res.ok) {
+          var err = new Error(data.error || "Error en la solicitud");
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  function trackClick(target, label) {
+    if (!state.user) return;
+    var brEl = $("#curB");
+    api("api/admin.php?action=track", {
+      method: "POST",
+      body: JSON.stringify({
+        target: target,
+        label: label,
+        branchId: brEl && brEl.value ? Number(brEl.value) : null
+      })
+    }).catch(function () {});
+  }
+
+  /* ---------- GRÁFICOS SVG PUROS ---------- */
+  function renderBarChart(containerId, items, valueKey, labelKey) {
+    var el = $("#" + containerId);
+    if (!el) return;
+    if (!items || items.length === 0) {
+      el.innerHTML = "<p class='small'>Sin datos suficientes para graficar.</p>";
+      return;
+    }
+    var maxVal = Math.max.apply(null, items.map(function (i) { return Number(i[valueKey] || 0); })) || 100;
+    var w = 440;
+    var h = 210;
+    var padB = 34;
+    var padT = 26;
+    var chartH = h - padB - padT;
+    var slot = w / items.length;
+    var barW = Math.min(54, slot * 0.56);
+
+    var bars = items.map(function (item, idx) {
+      var val = Number(item[valueKey] || 0);
+      var barH = Math.max(4, Math.round((val / maxVal) * chartH));
+      var x = Math.round(idx * slot + (slot - barW) / 2);
+      var y = padT + (chartH - barH);
+      var color = CHART_COLORS[idx % CHART_COLORS.length];
+      var lbl = String(item[labelKey] || "").slice(0, 12);
+      return '<rect x="' + x + '" y="' + y + '" width="' + barW + '" height="' + barH + '" rx="6" fill="' + color + '" stroke="#3A1410" stroke-width="2">' +
+        "<title>" + esc(item[labelKey]) + ": " + esc(money(val)) + "</title></rect>" +
+        '<text x="' + (x + barW / 2) + '" y="' + (y - 6) + '" text-anchor="middle" font-size="11" font-weight="800" fill="currentColor">' + esc(money(val)) + "</text>" +
+        '<text x="' + (x + barW / 2) + '" y="' + (h - 10) + '" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">' + esc(lbl) + "</text>";
+    }).join("");
+
+    el.innerHTML = '<svg class="chart-svg" viewBox="0 0 ' + w + " " + h + '" role="img" aria-label="Gráfico de barras">' +
+      '<line x1="8" y1="' + (padT + chartH) + '" x2="' + (w - 8) + '" y2="' + (padT + chartH) + '" stroke="currentColor" stroke-opacity="0.3" stroke-width="2" />' +
+      bars + "</svg>";
+  }
+
+  function renderPieChart(containerId, items) {
+    var el = $("#" + containerId);
+    if (!el) return;
+    var total = (items || []).reduce(function (a, i) { return a + Number(i.totalAmountCents || 0); }, 0);
+    if (!items || items.length === 0 || total <= 0) {
+      el.innerHTML = "<p class='small'>Sin ventas de productos registradas.</p>";
+      return;
+    }
+
+    var cx = 80;
+    var cy = 80;
+    var r = 68;
+    var startAngle = -Math.PI / 2;
+    var paths = [];
+    var legend = [];
+
+    items.slice(0, 6).forEach(function (item, idx) {
+      var val = Number(item.totalAmountCents || 0);
+      var frac = val / total;
+      var angle = frac * Math.PI * 2;
+      var endAngle = startAngle + angle;
+      var color = CHART_COLORS[idx % CHART_COLORS.length];
+
+      if (frac >= 0.999) {
+        paths.push('<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + color + '" stroke="#3A1410" stroke-width="2" />');
+      } else {
+        var x1 = cx + r * Math.cos(startAngle);
+        var y1 = cy + r * Math.sin(startAngle);
+        var x2 = cx + r * Math.cos(endAngle);
+        var y2 = cy + r * Math.sin(endAngle);
+        var large = angle > Math.PI ? 1 : 0;
+        paths.push(
+          '<path d="M ' + cx + " " + cy + " L " + x1.toFixed(2) + " " + y1.toFixed(2) +
+          " A " + r + " " + r + " 0 " + large + " 1 " + x2.toFixed(2) + " " + y2.toFixed(2) +
+          ' Z" fill="' + color + '" stroke="#3A1410" stroke-width="2"><title>' +
+          esc(item.productName) + ": " + esc(money(val)) + "</title></path>"
+        );
+      }
+
+      legend.push(
+        '<li><span class="legend-dot" style="background:' + color + '"></span><span><b>' +
+        esc(item.productName) + "</b> (" + Math.round(frac * 100) + "% · " + esc(item.unitsSold) + " uds · " + esc(money(val)) + ")</span></li>"
+      );
+      startAngle = endAngle;
+    });
+
+    el.innerHTML = '<div class="pie-wrap"><svg width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="Gráfico de pastel">' +
+      paths.join("") + '<circle cx="80" cy="80" r="24" fill="var(--paper)" stroke="#3A1410" stroke-width="2"/></svg>' +
+      '<ul class="legend">' + legend.join("") + "</ul></div>";
+  }
+
+  /* ---------- EXPORTAR CSV ---------- */
+  function downloadCsv(filename, headers, rows) {
+    var lines = [headers].concat(rows).map(function (cols) {
+      return cols.map(function (v) {
+        var s = String(v == null ? "" : v).replace(/"/g, '""');
+        return '"' + s + '"';
+      }).join(",");
+    });
+    var blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function dots(n, total) {
+    var max = total || 10;
+    var h = "";
+    for (var i = 1; i <= max; i++) {
+      if (i <= n) h += '<div class="dot f">' + (i === max ? "🎁" : "🍗") + "</div>";
+      else if (i === max) h += '<div class="dot g">⭐</div>';
+      else h += '<div class="dot"></div>';
+    }
+    return h;
+  }
+
+  function renderBranchesAndProducts() {
+    var html = state.branches.map(function (b) {
+      return '<div class="card"><div class="pin">📍</div><h3>' + esc(b.name) + "</h3><p>" + esc(b.address) + "</p><p>" + esc(b.schedule) + "</p></div>";
+    }).join("");
+    $$(".locs").forEach(function (el) { el.innerHTML = html; });
+
+    ["curB", "ccBranch", "jeBranch", "stBranch"].forEach(function (id) {
+      var sel = $("#" + id);
+      if (!sel) return;
+      var prev = sel.value;
+      sel.innerHTML = (id === "stBranch" ? '<option value="">Todas / Corporativo</option>' : "") +
+        state.branches.map(function (b) { return '<option value="' + esc(b.id) + '">' + esc(b.name) + "</option>"; }).join("");
+      if (prev && Array.from(sel.options).some(function (o) { return o.value === prev; })) sel.value = prev;
+    });
+
+    var accB = $("#accBranch");
+    if (accB) {
+      var prevA = accB.value || "ALL";
+      accB.innerHTML = '<option value="ALL">Todas las sucursales</option>' +
+        state.branches.map(function (b) { return '<option value="' + esc(b.id) + '">' + esc(b.name) + "</option>"; }).join("");
+      accB.value = prevA;
+    }
+  }
+
+  function renderQr(containerId, text, size) {
+    var el = $("#" + containerId);
+    if (!el) return;
+    el.innerHTML = "";
+    if (window.QRCode) new QRCode(el, { text: text, width: size || 160, height: size || 160 });
+    else el.textContent = text;
+  }
+
+  function renderRegQRs() {
+    var url = location.href.split("#")[0] + "#registro";
+    renderQr("regQR", url, 150);
+    renderQr("regQR2", url, 200);
+  }
+
+  function loadPublicConfig() {
+    return api("api/public.php").then(function (data) {
+      if (Array.isArray(data.branches) && data.branches.length > 0) state.branches = data.branches;
+      if (Array.isArray(data.products) && data.products.length > 0) state.products = data.products;
+      state.pointsPerCard = data.pointsPerCard || 10;
+      state.minPurchaseDollars = data.minPurchaseDollars || 10;
+      renderBranchesAndProducts();
+    }).catch(function () {
+      renderBranchesAndProducts();
+    });
+  }
+
+  /* ---------- PANEL CLIENTE ---------- */
+  function fillCustomerPanel() {
+    return api("api/wallet.php?action=me").then(function (data) {
+      state.walletData = data;
+      var u = data.user;
+      var w = data.wallet;
+      var pts = w ? w.currentBalance : 0;
+      var total = data.pointsPerCard || 10;
+
+      $("#hola").textContent = "Hola, " + ((u.fullName || "cliente").split(" ")[0]);
+      $("#pn").textContent = pts;
+      $("#pb").style.width = Math.min(100, Math.round((pts / total) * 100)) + "%";
+
+      if (data.pendingRedemption) {
+        $("#pt").textContent = "Premio elegido: " + data.pendingRedemption.reward_title + " (" + data.pendingRedemption.voucher_code + ")";
+      } else if (pts >= total) {
+        $("#pt").textContent = "¡Tarjeta completa! Elige tu premio en Mi tarjeta.";
+      } else {
+        $("#pt").textContent = "Te faltan " + (total - pts) + " puntos para completar tu tarjeta.";
+      }
+
+      $("#myDots").innerHTML = dots(pts, total);
+      $("#myStamp").classList.toggle("done", pts >= total);
+
+      var boxHtml = "";
+      if (data.pendingRedemption) {
+        boxHtml = '<div class="card"><h3>Premio elegido</h3><p><b>' + esc(data.pendingRedemption.reward_title) + '</b> · Código: <code>' + esc(data.pendingRedemption.voucher_code) + '</code></p><p>Preséntate en cualquier sucursal. Cuando lo retires, tu tarjeta vuelve a empezar desde el punto 1.</p></div>';
+      } else if (pts >= total) {
+        boxHtml = '<div class="card"><h3>¡Completaste tu tarjeta! 🎉</h3><p>Elige tu premio:</p><div class="row">' +
+          data.rewardOptions.map(function (o) {
+            return '<button type="button" class="btn" data-act="pick" data-v="' + esc(o.id) + '">' + esc(o.title) + "</button>";
+          }).join("") + "</div></div>";
+      } else {
+        boxHtml = "<p>Te faltan <b>" + (total - pts) + "</b> puntos para tu premio. Cada compra desde $" + esc(data.minPurchaseDollars) + " suma 1.</p>";
+      }
+      $("#rewBox").innerHTML = boxHtml;
+
+      $("#hist").innerHTML = data.purchases.length
+        ? data.purchases.map(function (p) {
+            var pLabel = Number(p.points_awarded) > 0 ? "+" + p.points_awarded + " punto" : esc(p.note || "Sin punto");
+            return tr([fmtDate(p.created_at), esc(p.branch_name), esc(p.product_name || "Compra"), money(p.amount_cents), '<span class="pts' + (Number(p.points_awarded) ? "" : " no") + '">' + pLabel + "</span>"]);
+          }).join("")
+        : tr(["Aún no tienes compras", "", "", "", ""]);
+
+      $("#rewH").innerHTML = data.redemptions.length
+        ? data.redemptions.map(function (r) { return tr([fmtDate(r.delivered_at), esc(r.branch_name || "-"), esc(r.reward_title)]); }).join("")
+        : tr(["Aún no has retirado premios", "", ""]);
+
+      $("#e1").value = u.fullName || "";
+      $("#e2").value = u.phone || "";
+      if ($("#eTax")) $("#eTax").value = u.taxId || "";
+      $("#e3").value = u.email || "";
+      $("#n1").checked = !!u.notifyPoints;
+      $("#n2").checked = !!u.notifyPromos;
+
+      if (w) {
+        $("#myCodeLabel").textContent = w.qrPayload;
+        if (state.qrRenderedFor !== w.qrPayload) {
+          renderQr("qr", w.qrPayload, 180);
+          state.qrRenderedFor = w.qrPayload;
+        }
+      }
+    }).catch(function (err) {
+      if (err.status === 401) { state.user = null; location.hash = "ingresar"; }
+    });
+  }
+
+  /* ---------- PANEL ADMIN / KPIs / GRÁFICOS ---------- */
+  function renderClientDetail(code) {
+    if (!code) { $("#cdet").innerHTML = ""; return; }
+    state.selectedClientCode = code;
+    api("api/admin.php?action=client&code=" + encodeURIComponent(code)).then(function (data) {
+      var c = data.client;
+      var canDeliver = hasPerm("premios.entregar");
+      var stHtml = "";
+      if (c.pendingRedemption) {
+        stHtml = "<p>Premio elegido: <b>" + esc(c.pendingRedemption.reward_title) + "</b> (" + esc(c.pendingRedemption.voucher_code) + ")</p>" +
+          (canDeliver ? '<button type="button" class="btn red" data-act="retire" data-v="' + esc(c.pendingRedemption.id) + '">Marcar premio retirado</button>' : "");
+      } else if (c.points >= state.pointsPerCard) {
+        stHtml = "<p>Tarjeta completa. Esperando que el cliente elija su premio.</p>";
+      }
+
+      $("#cdet").innerHTML =
+        '<div class="card" style="margin-top:20px"><h3>' + esc(c.fullName) + " · " + esc(c.accountCode) + "</h3>" +
+        "<p>📞 " + esc(c.phone || "-") + " · ✉️ " + esc(c.email) + "</p>" +
+        "<p>Gastado: <b>" + money(c.totalSpentCents) + "</b> · Puntos: <b>" + c.points + "/10</b> · Premios retirados: <b>" + c.deliveredRedemptions.length + "</b></p>" +
+        stHtml +
+        '<h3 style="margin-top:18px">Compras</h3><div class="wrap"><table><thead><tr><th>Fecha</th><th>Sucursal</th><th>Producto</th><th>Total</th><th>Puntos</th></tr></thead><tbody>' +
+        (data.purchases.length
+          ? data.purchases.map(function (p) {
+              return tr([fmtDate(p.created_at), esc(p.branch_name), esc(p.product_name || "-"), money(p.amount_cents), '<span class="pts' + (Number(p.points_awarded) ? "" : " no") + '">' + (Number(p.points_awarded) ? "+" + p.points_awarded + " punto" : esc(p.note)) + "</span>"]);
+            }).join("")
+          : tr(["Sin compras", "", "", "", ""])) +
+        "</tbody></table></div></div>";
+    }).catch(function () { $("#cdet").innerHTML = ""; });
+  }
+
+  function renderAdminPanel(activeTab) {
+    var q = ($("#qs") && $("#qs").value) || "";
+    $("#navResumen").style.display = hasPerm("resumen.ver") ? "flex" : "none";
+    $("#navCaja").style.display = hasPerm("caja.operar") ? "flex" : "none";
+    $("#navClientes").style.display = hasPerm("clientes.ver") ? "flex" : "none";
+    $("#navPremios").style.display = (hasPerm("premios.entregar") || hasPerm("premios.configurar")) ? "flex" : "none";
+    $("#navContabilidad").style.display = hasPerm("contabilidad.ver") ? "flex" : "none";
+    $("#navRoles").style.display = (hasPerm("roles.gestionar") || hasPerm("usuarios.gestionar")) ? "flex" : "none";
+    $("#navAuditoria").style.display = hasPerm("auditoria.ver") ? "flex" : "none";
+    $("#optsForm").style.display = hasPerm("premios.configurar") ? "block" : "none";
+    $("#reconcileRow").style.display = hasPerm("reconciliar.ejecutar") ? "flex" : "none";
+
+    if (activeTab === "contabilidad" && hasPerm("contabilidad.ver")) {
+      loadAccounting();
+    }
+    if (activeTab === "roles" && (hasPerm("roles.gestionar") || hasPerm("usuarios.gestionar"))) {
+      loadRolesAndSecurity();
+    }
+    if (activeTab === "auditoria" && hasPerm("auditoria.ver")) {
+      loadAudit();
+    }
+
+    if (!hasPerm("resumen.ver") && !hasPerm("clientes.ver")) return Promise.resolve();
+
+    return api("api/admin.php?action=overview" + (q ? "&q=" + encodeURIComponent(q) : "")).then(function (d) {
+      state.adminData = d;
+      if (Array.isArray(d.branches) && d.branches.length > 0) state.branches = d.branches;
+      if (Array.isArray(d.products) && d.products.length > 0) state.products = d.products;
+      if ($("#curB").options.length === 0) renderBranchesAndProducts();
+
+      $("#kpis").innerHTML = [
+        ["Ventas totales", money(d.kpis.totalSalesCents), d.kpis.totalPurchases + " compras"],
+        ["Ticket promedio", money(d.kpis.avgTicketCents), "Promedio por venta"],
+        ["Producto más vendido", d.kpis.topProductName, d.kpis.topProductUnits + " unidades"],
+        ["Clientes activos", d.kpis.totalClients, d.kpis.totalPointsIssued + " pts emitidos"],
+        ["Premios entregados", d.kpis.deliveredRewards, d.kpis.pendingRewards + " por retirar"]
+      ].map(function (k) {
+        return '<div class="card kpi"><b>' + esc(k[1]) + "</b>" + esc(k[0]) + "<small>" + esc(k[2]) + "</small></div>";
+      }).join("");
+
+      renderBarChart("chartBarBranch", d.branchStats, "totalAmountCents", "branchName");
+      renderPieChart("chartPieProducts", d.productStats);
+      renderBarChart("chartBarDaily", (d.dailySales || []).map(function (x) {
+        return { label: fmtDate(x.saleDate), totalAmountCents: x.totalAmountCents };
+      }), "totalAmountCents", "label");
+
+      $("#brt").innerHTML = d.branchStats.map(function (b) {
+        return tr([esc(b.branchName), esc(b.purchaseCount), money(b.totalAmountCents), esc(b.totalPointsAwarded)]);
+      }).join("");
+
+      $("#recent").innerHTML = d.recentPurchases.length
+        ? d.recentPurchases.map(function (p) {
+            return tr([
+              fmtDate(p.created_at),
+              esc(p.customer_name) + " (" + esc(p.account_code) + ")",
+              esc(p.product_name || "-") + " ×" + esc(p.quantity || 1),
+              esc(p.branch_name),
+              money(p.amount_cents),
+              '<span class="pts' + (Number(p.points_awarded) ? "" : " no") + '">' + (Number(p.points_awarded) ? "+" + p.points_awarded + " punto" : esc(p.note)) + "</span>"
+            ]);
+          }).join("")
+        : tr(["Sin compras aún", "", "", "", "", ""]);
+
+      $("#ctb").innerHTML = d.clients.map(function (c) {
+        return tr([
+          esc(c.accountCode), esc(c.fullName), esc(c.phone), esc(c.email),
+          esc(c.purchaseCount), money(c.totalSpentCents),
+          esc(c.points) + "/10" + (c.pendingRewardTitle ? " 🎁" : ""),
+          '<button type="button" class="btn sm" data-act="view" data-v="' + esc(c.accountCode) + '">Ver</button>'
+        ]);
+      }).join("");
+
+      var canDeliver = hasPerm("premios.entregar");
+      $("#pend").innerHTML = d.pendingRedemptions.length
+        ? d.pendingRedemptions.map(function (r) {
+            var btn = canDeliver ? '<button type="button" class="btn sm red" data-act="retire" data-v="' + esc(r.id) + '">Marcar retirado</button>' : "";
+            return tr([esc(r.customer_name) + " (" + esc(r.account_code) + ")", esc(r.reward_title) + " (" + esc(r.voucher_code) + ")", btn]);
+          }).join("")
+        : tr(["Sin premios pendientes", "", ""]);
+
+      $("#deliv").innerHTML = d.deliveredRedemptions.length
+        ? d.deliveredRedemptions.map(function (r) {
+            return tr([fmtDate(r.delivered_at), esc(r.customer_name), esc(r.branch_name || "-"), esc(r.reward_title)]);
+          }).join("")
+        : tr(["Aún no hay premios entregados", "", "", ""]);
+
+      $("#optIn").value = d.rewardOptions.map(function (o) { return o.title; }).join(", ");
+      if (state.selectedClientCode) renderClientDetail(state.selectedClientCode);
+    }).catch(function (err) {
+      if (err.status === 401) { state.user = null; location.hash = "ingresar"; }
+    });
+  }
+
+  /* ---------- CONTABILIDAD ---------- */
+  function loadAccounting() {
+    if (!$("#accMonth").value) $("#accMonth").value = currentMonthStr();
+    if (!$("#jeDate").value) $("#jeDate").value = todayStr();
+    if (!$("#ccDate").value) $("#ccDate").value = todayStr();
+
+    var month = $("#accMonth").value;
+    var br = $("#accBranch").value || "ALL";
+    var canWrite = hasPerm("contabilidad.registrar");
+    $("#accNewBtn").style.display = canWrite ? "inline-block" : "none";
+    $("#cashCloseForm").style.display = canWrite ? "block" : "none";
+
+    api("api/accounting.php?action=summary&month=" + encodeURIComponent(month) + "&branchId=" + encodeURIComponent(br))
+      .then(function (d) {
+        state.accountingData = d;
+        var cb = d.cashBox;
+        var is = d.incomeStatement;
+        var bs = d.balanceSheet;
+
+        $("#accKpis").innerHTML = [
+          ["Ingresos del mes", money(is.incomeCents), "Ventas + otros ingresos"],
+          ["Egresos / Costos", money(is.expenseCents), "Compras y gastos operativos"],
+          ["Utilidad neta del mes", money(is.netProfitCents), is.netProfitCents >= 0 ? "Resultado positivo" : "Déficit del período"],
+          ["Saldo neto cuadro caja", money(cb.netCashCents), "Flujo neto en efectivo"]
+        ].map(function (k) {
+          return '<div class="card kpi"><b>' + esc(k[1]) + "</b>" + esc(k[0]) + "<small>" + esc(k[2]) + "</small></div>";
+        }).join("");
+
+        $("#closuresTb").innerHTML = cb.closures.length
+          ? cb.closures.map(function (c) {
+              return tr([c.closure_date, esc(c.branch_name), money(c.expected_balance_cents), money(c.counted_balance_cents), money(c.difference_cents)]);
+            }).join("")
+          : tr(["Sin cierres registrados este mes", "", "", "", ""]);
+
+        $("#journalTb").innerHTML = d.journalEntries.length
+          ? d.journalEntries.map(function (j) {
+              var linesHtml = (j.lines || []).map(function (l) {
+                return (l.debit_cents > 0 ? "Debe " : "Haber ") + esc(l.account_code + " " + l.account_name) + ": " + money(l.debit_cents || l.credit_cents);
+              }).join("<br>");
+              var kindBadge = j.entry_kind === "INCOME" ? '<span class="badge ok">INGRESO</span>'
+                : j.entry_kind === "EXPENSE" ? '<span class="badge warn">EGRESO</span>'
+                : '<span class="badge mute">AJUSTE</span>';
+              var stBadge = j.status === "POSTED" ? '<span class="badge ok">CONTABILIZADO</span>' : '<span class="badge err">ANULADO</span>';
+              var btnVoid = (canWrite && j.status === "POSTED")
+                ? '<button type="button" class="btn sm ghost" data-act="void-entry" data-v="' + esc(j.id) + '">Anular</button>'
+                : "";
+              return tr([j.entry_date, kindBadge, esc(j.branch_name || "General"), esc(j.reference || "-"), esc(j.description), linesHtml, money(j.amount_cents), stBadge, btnVoid]);
+            }).join("")
+          : tr(["Sin asientos contables en este mes", "", "", "", "", "", "", "", ""]);
+
+        var assetRows = bs.assets.map(function (a) { return tr([esc(a.code + " · " + a.name), money(a.balanceCents)]); }).join("");
+        var liabRows = bs.liabilities.map(function (a) { return tr([esc(a.code + " · " + a.name), money(a.balanceCents)]); }).join("");
+        var eqRows = bs.equity.map(function (a) { return tr([esc(a.code + " · " + a.name), money(a.balanceCents)]); }).join("");
+
+        $("#balanceWrap").innerHTML =
+          '<div class="card"><h3>Activos (Al cierre de ' + esc(d.month) + ')</h3><table><thead><tr><th>Cuenta</th><th>Saldo</th></tr></thead><tbody>' +
+          assetRows + tr(["<b>TOTAL ACTIVOS</b>", "<b>" + money(bs.totalAssetsCents) + "</b>"]) + "</tbody></table></div>" +
+          '<div class="card"><h3>Pasivos + Patrimonio</h3><table><thead><tr><th>Cuenta</th><th>Saldo</th></tr></thead><tbody>' +
+          liabRows + eqRows +
+          tr(["Resultado acumulado del período", money(bs.retainedEarningsCents)]) +
+          tr(["<b>TOTAL PASIVO + PATRIMONIO</b>", "<b>" + money(bs.totalLiabilitiesCents + bs.totalEquityCents) + "</b>"]) +
+          "</tbody></table></div>";
+
+        if (Array.isArray(d.accounts)) {
+          var accOpts = d.accounts.map(function (a) {
+            return '<option value="' + esc(a.code) + '">' + esc(a.code + " - " + a.name) + "</option>";
+          }).join("");
+          var prevD = $("#jeDebit").value;
+          var prevC = $("#jeCredit").value;
+          $("#jeDebit").innerHTML = accOpts;
+          $("#jeCredit").innerHTML = accOpts;
+          if (prevD) $("#jeDebit").value = prevD;
+          if (prevC) $("#jeCredit").value = prevC;
+          if (!prevD || !prevC) syncAccountingDefaults();
+        }
+      }).catch(function () {});
+  }
+
+  function syncAccountingDefaults() {
+    var k = $("#jeKind") ? $("#jeKind").value : "EXPENSE";
+    if (!$("#jeDebit") || !$("#jeCredit")) return;
+    if (k === "INCOME") {
+      $("#jeDebit").value = "101";
+      $("#jeCredit").value = "402";
+    } else if (k === "EXPENSE") {
+      $("#jeDebit").value = "502";
+      $("#jeCredit").value = "101";
+    }
+  }
+
+  /* ---------- ROLES, USUARIOS E IPs ---------- */
+  function loadRolesAndSecurity() {
+    $("#permCheckboxes").innerHTML = PERMISSION_CATALOG.map(function (p) {
+      return '<label><input type="checkbox" name="rperm" value="' + esc(p[0]) + '"> ' + esc(p[1]) + "</label>";
+    }).join("");
+
+    api("api/admin.php?action=roles").then(function (d) {
+      state.rolesData = d;
+      $("#rolesTb").innerHTML = d.roles.map(function (r) {
+        return tr([
+          "<code>" + esc(r.code) + "</code>",
+          esc(r.name),
+          esc(r.description || "-"),
+          (r.permissions || []).map(function (p) { return '<span class="badge mute" style="margin:2px">' + esc(p) + "</span>"; }).join(" ")
+        ]);
+      }).join("");
+
+      var roleOptionsHtml = d.roles
+        .filter(function (r) { return r.code !== "CUSTOMER"; })
+        .map(function (r) { return '<option value="' + esc(r.code) + '">' + esc(r.name + " (" + r.code + ")") + "</option>"; })
+        .join("");
+      $("#stRole").innerHTML = roleOptionsHtml;
+
+      $("#staffTb").innerHTML = d.staff.map(function (s) {
+        var selectRole = '<select data-staff-role="' + esc(s.id) + '" style="padding:.35em;font-size:.88rem">' +
+          d.roles.filter(function (r) { return r.code !== "CUSTOMER"; }).map(function (r) {
+            return '<option value="' + esc(r.code) + '"' + (r.code === s.role ? " selected" : "") + ">" + esc(r.code) + "</option>";
+          }).join("") + "</select>";
+        return tr([esc(s.full_name), esc(s.email), '<span class="badge warn">' + esc(s.role) + "</span>", esc(s.branch_name || "Todas"), selectRole]);
+      }).join("");
+
+      $("#branchIpsWrap").innerHTML = d.branches.map(function (b) {
+        return '<form class="card" data-form="branch_ip" data-bid="' + esc(b.id) + '">' +
+          "<h3>" + esc(b.name) + "</h3>" +
+          '<label>IPs autorizadas (separadas por coma)</label>' +
+          '<input name="ips" value="' + esc(b.allowed_ips || "127.0.0.1,::1") + '" required>' +
+          '<div class="row"><button type="submit" class="btn sm red">Guardar IPs</button></div></form>';
+      }).join("");
+    }).catch(function () {});
+  }
+
+  /* ---------- AUDITORÍA FORENSE ---------- */
+  function loadAudit() {
+    var u = ($("#audUser") && $("#audUser").value.trim()) || "";
+    var cat = ($("#audCat") && $("#audCat").value) || "ALL";
+    var susp = $("#audSuspicious") && $("#audSuspicious").checked ? "1" : "0";
+
+    api("api/admin.php?action=audit&user=" + encodeURIComponent(u) + "&category=" + encodeURIComponent(cat) + "&onlySuspicious=" + susp)
+      .then(function (d) {
+        $("#reconTb").innerHTML = d.runs.length
+          ? d.runs.map(function (r) {
+              var stB = r.status === "MATCHED" ? '<span class="badge ok">MATCHED</span>' : '<span class="badge err">' + esc(r.status) + "</span>";
+              return tr([fmtDateTime(r.created_at), esc(r.executed_by_name), esc(r.total_wallets_checked), esc(r.mismatched_wallets), stB]);
+            }).join("")
+          : tr(["Sin conciliaciones ejecutadas", "", "", "", ""]);
+
+        $("#auditTb").innerHTML = d.auditLogs.length
+          ? d.auditLogs.map(function (l) {
+              var ipOk = Number(l.ip_authorized) === 1;
+              var ipBadge = ipOk
+                ? '<span class="badge ok">✅ IP Local</span>'
+                : '<span class="badge err">🚨 IP Externa</span>';
+              var catBadge = l.event_category === "SECURITY" ? '<span class="badge err">SEGURIDAD</span>'
+                : l.event_category === "TRANSACTION" ? '<span class="badge warn">VENTA/CANJE</span>'
+                : l.event_category === "ACCOUNTING" ? '<span class="badge ok">CONTABLE</span>'
+                : l.event_category === "CLICK" ? '<span class="badge mute">CLIC UI</span>'
+                : '<span class="badge mute">' + esc(l.event_category || l.action) + "</span>";
+              return tr([
+                fmtDateTime(l.created_at),
+                esc(l.actor_email || "sistema") + "<br><small>" + esc(l.actor_role || "-") + "</small>",
+                catBadge,
+                "<b>" + esc(l.action) + "</b><br><small>" + esc(l.details_text || (l.target_type + ":" + l.target_id)) + "</small>",
+                esc(l.branch_name || "-"),
+                "<code>" + esc(l.ip_address || "-") + "</code><br>" + ipBadge
+              ]);
+            }).join("")
+          : tr(["Sin eventos registrados para ese filtro", "", "", "", "", ""]);
+      }).catch(function () {});
+  }
+
+  /* ---------- ROUTER ---------- */
+  function route() {
+    var h = (location.hash || "#inicio").slice(1);
+    if (h === "salir") {
+      api("api/auth.php?action=logout", { method: "POST", body: "{}" }).finally(function () {
+        state.user = null;
+        state.walletData = null;
+        state.adminData = null;
+        state.qrRenderedFor = null;
+        $("#qr").innerHTML = "";
+        location.hash = "inicio";
+      });
+      return;
+    }
+
+    var isP = PANES.indexOf(h) > -1;
+    var isA = ADM.indexOf(h) > -1;
+
+    if ((isP && (!state.user || state.user.role !== "CUSTOMER")) ||
+        (isA && (!state.user || state.user.role === "CUSTOMER"))) {
+      if (!state.user) { location.hash = "ingresar"; return; }
+      location.hash = state.user.role === "CUSTOMER" ? "panel" : "admin";
+      return;
+    }
+
+    if (!isP && !isA && PUB.indexOf(h) < 0) h = "inicio";
+
+    $$(".view").forEach(function (v) { v.classList.remove("on"); });
+    $("#v-" + (isP ? "panel" : isA ? "admin" : h)).classList.add("on");
+
+    if ($("#demoHint")) $("#demoHint").style.display = state.demoMode ? "block" : "none";
+
+    if (isP) {
+      $$("#v-panel .pane").forEach(function (p) { p.classList.toggle("on", p.id === "p-" + h); });
+      $$("#v-panel .side a[data-p]").forEach(function (a) { a.classList.toggle("on", a.dataset.p === h); });
+      fillCustomerPanel();
+    } else if (isA) {
+      $$("#v-admin .pane").forEach(function (p) { p.classList.toggle("on", p.id === "a-" + h); });
+      $$("#v-admin .side a[data-a]").forEach(function (a) { a.classList.toggle("on", a.dataset.a === h); });
+      renderAdminPanel(h);
+      renderRegQRs();
+    } else if (h === "inicio") {
+      renderRegQRs();
+    }
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------- EVENTOS & TRACKER DE CLICS ---------- */
+  document.addEventListener("click", function (e) {
+    var navLink = e.target.closest("#v-admin .side a[data-a], #v-panel .side a[data-p]");
+    if (navLink) {
+      trackClick("tab:" + (navLink.dataset.a || navLink.dataset.p), navLink.textContent.trim());
+    }
+
+    var subBtn = e.target.closest("#accTabs button[data-acc]");
+    if (subBtn) {
+      var targetSub = subBtn.dataset.acc;
+      $$("#accTabs button").forEach(function (b) { b.classList.toggle("on", b === subBtn); });
+      $$("#a-contabilidad .subpane").forEach(function (p) { p.classList.toggle("on", p.id === "acc-" + targetSub); });
+      trackClick("subtab:" + targetSub, subBtn.textContent.trim());
+      return;
+    }
+
+    var b = e.target.closest("[data-act]");
+    if (!b || state.busy) return;
+    var act = b.dataset.act;
+    var val = b.dataset.v;
+    trackClick("action:" + act, b.textContent.trim());
+
+    if (act === "view") {
+      renderClientDetail(val);
+    } else if (act === "pick") {
+      state.busy = true;
+      api("api/wallet.php?action=select-reward", {
+        method: "POST", body: JSON.stringify({ rewardOptionId: Number(val) })
+      }).then(function () {
+        toast("Premio elegido. Preséntate en caja para retirarlo.");
+        return fillCustomerPanel();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    } else if (act === "retire") {
+      state.busy = true;
+      api("api/admin.php?action=deliver", {
+        method: "POST", body: JSON.stringify({ redemptionId: Number(val), branchId: Number($("#curB").value) })
+      }).then(function () {
+        toast("Premio entregado. La tarjeta se reinició.");
+        return renderAdminPanel("premios");
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    } else if (act === "reconcile") {
+      state.busy = true;
+      api("api/admin.php?action=reconcile", { method: "POST", body: "{}" }).then(function (d) {
+        toast("Conciliación " + d.result.status + ": " + d.result.mismatchedWallets + " discrepancias.");
+        loadAudit();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    } else if (act === "void-entry") {
+      state.busy = true;
+      api("api/accounting.php?action=void", { method: "POST", body: JSON.stringify({ entryId: Number(val) }) })
+        .then(function () { toast("Asiento anulado"); loadAccounting(); })
+        .catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    } else if (act === "export-journal" && state.accountingData) {
+      downloadCsv(
+        "libro-diario-" + state.accountingData.month + ".csv",
+        ["Fecha", "Tipo", "Sucursal", "Referencia", "Descripción", "Monto ($)", "Estado"],
+        state.accountingData.journalEntries.map(function (j) {
+          return [j.entry_date, j.entry_kind, j.branch_name || "General", j.reference || "", j.description, (j.amount_cents / 100).toFixed(2), j.status];
+        })
+      );
+    } else if (act === "export-balance" && state.accountingData) {
+      var bs = state.accountingData.balanceSheet;
+      var rows = []
+        .concat(bs.assets.map(function (a) { return ["ACTIVO", a.code, a.name, (a.balanceCents / 100).toFixed(2)]; }))
+        .concat([["ACTIVO", "", "TOTAL ACTIVOS", (bs.totalAssetsCents / 100).toFixed(2)]])
+        .concat(bs.liabilities.map(function (a) { return ["PASIVO", a.code, a.name, (a.balanceCents / 100).toFixed(2)]; }))
+        .concat(bs.equity.map(function (a) { return ["PATRIMONIO", a.code, a.name, (a.balanceCents / 100).toFixed(2)]; }))
+        .concat([["PATRIMONIO", "", "Resultado del período", (bs.retainedEarningsCents / 100).toFixed(2)]])
+        .concat([["TOTAL", "", "TOTAL PASIVO + PATRIMONIO", ((bs.totalLiabilitiesCents + bs.totalEquityCents) / 100).toFixed(2)]]);
+      downloadCsv("balance-general-" + state.accountingData.month + ".csv", ["Grupo", "Código", "Cuenta", "Saldo ($)"], rows);
+    } else if (act === "print-report") {
+      window.print();
+    } else if (act === "sample-xml") {
+      var rnd = String(Math.floor(100000000 + Math.random() * 899999999));
+      var clv = "031220260109912345670012001001" + rnd + "1234567811";
+      var xmlSample =
+        '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        "<autorizacion>\n  <estado>AUTORIZADO</estado>\n  <numeroAutorizacion>" + clv + "</numeroAutorizacion>\n" +
+        "  <comprobante><![CDATA[<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+        '<factura id="comprobante" version="1.1.0">\n' +
+        "  <infoTributaria>\n    <razonSocial>AVICOLA DILOCH S.A.</razonSocial>\n    <ruc>0991234567001</ruc>\n" +
+        "    <claveAcceso>" + clv + "</claveAcceso>\n    <estab>001</estab>\n    <ptoEmi>001</ptoEmi>\n    <secuencial>" + rnd + "</secuencial>\n  </infoTributaria>\n" +
+        "  <infoFactura>\n    <fechaEmision>03/12/2026</fechaEmision>\n    <razonSocialComprador>MARIA PEREZ</razonSocialComprador>\n" +
+        "    <identificacionComprador>0912345678</identificacionComprador>\n    <importeTotal>18.75</importeTotal>\n  </infoFactura>\n" +
+        "  <detalles>\n" +
+        "    <detalle><codigoPrincipal>POLLO-LB</codigoPrincipal><descripcion>Pollo faenado por libra</descripcion><cantidad>4.50</cantidad><precioUnitario>2.50</precioUnitario><precioTotalSinImpuesto>11.25</precioTotalSinImpuesto></detalle>\n" +
+        '    <detalle><codigoPrincipal>ALITAS-KG</codigoPrincipal><descripcion>Alitas frescas</descripcion><cantidad>1.50</cantidad><precioUnitario>5.00</precioUnitario><precioTotalSinImpuesto>7.50</precioTotalSinImpuesto></detalle>\n' +
+        '  </detalles>\n</factura>]]></comprobante>\n</autorizacion>';
+      var bXml = new Blob([xmlSample], { type: "application/xml;charset=utf-8;" });
+      var aXml = document.createElement("a");
+      aXml.href = URL.createObjectURL(bXml);
+      aXml.download = "factura-sri-diloch-" + rnd + ".xml";
+      document.body.appendChild(aXml);
+      aXml.click();
+      document.body.removeChild(aXml);
+      toast("XML de ejemplo descargado. Arrástralo a la zona punteada.");
+    } else if (act === "confirm-pending-xml" && state.pendingXmlText) {
+      submitSriXmlText(state.pendingXmlText);
+    }
+  });
+
+  function renderXmlPreview(parsed, statusText, statusType) {
+    var wrap = $("#xmlPreviewWrap");
+    if (!wrap || !parsed) return;
+    var badge = statusText
+      ? '<span class="badge ' + (statusType || "ok") + '">' + esc(statusText) + "</span>"
+      : '<button type="button" class="btn red sm" data-act="confirm-pending-xml">Confirmar y acreditar factura XML</button>';
+    wrap.innerHTML =
+      '<div class="card" style="background:var(--bg)">' +
+      '<div class="row" style="margin-top:0;justify-content:space-between"><b>Factura SRI ' + esc(parsed.invoiceNumber) + "</b>" + badge + "</div>" +
+      '<p class="small" style="margin:6px 0">Fecha: <b>' + esc(parsed.issueDate) + "</b> · Comprador: <b>" + esc(parsed.buyerName || "-") + "</b> (" + esc(parsed.buyerTaxId || "S/N") + ") · Total: <b>" + money(parsed.totalCents) + "</b></p>" +
+      '<p class="small" style="margin:0 0 8px">Clave de acceso: <code>' + esc(parsed.claveAcceso) + "</code></p>" +
+      '<div class="wrap"><table><thead><tr><th>Cód.</th><th>Producto (XML)</th><th>Cant.</th><th>P. Unit</th><th>Subtotal</th></tr></thead><tbody>' +
+      parsed.items.map(function (it) {
+        return tr([esc(it.code || "-"), esc(it.name), esc(it.quantity), money(it.unitPriceCents), money(it.totalCents)]);
+      }).join("") +
+      "</tbody></table></div></div>";
+  }
+
+  function submitSriXmlText(xmlText) {
+    var parsed;
+    try {
+      parsed = parseSriXmlClient(xmlText);
+    } catch (err) {
+      toast(err.message);
+      return Promise.resolve();
+    }
+    state.pendingXmlText = xmlText;
+    renderXmlPreview(parsed, "Procesando...", "warn");
+    return api("api/admin.php?action=import_xml", {
+      method: "POST",
+      body: JSON.stringify({
+        xml: xmlText,
+        branchId: Number($("#curB").value),
+        customerCode: $("#k1") ? $("#k1").value.trim() : ""
+      })
+    }).then(function (d) {
+      var msg = d.replayed
+        ? "Factura ya procesada (" + d.accountCode + ")"
+        : d.pointsAwarded > 0
+          ? "Acreditado +" + d.pointsAwarded + " pt (" + d.pointsAfter + "/10) · " + d.accountCode
+          : (d.note || "Factura registrada") + " · " + d.accountCode;
+      renderXmlPreview(parsed, msg, d.replayed ? "warn" : "ok");
+      toast(msg);
+      state.pendingXmlText = null;
+      return renderAdminPanel("caja");
+    }).catch(function (err) {
+      renderXmlPreview(parsed, err.message, "err");
+      toast(err.message);
+    });
+  }
+
+  function handleXmlFiles(fileList) {
+    var files = Array.prototype.slice.call(fileList || []).filter(function (f) { return /\.xml$/i.test(f.name) || f.type.indexOf("xml") > -1; });
+    if (!files.length) { toast("Selecciona al menos un archivo .xml del SRI."); return; }
+    var auto = $("#xmlAutoSubmit") ? $("#xmlAutoSubmit").checked : true;
+    files.reduce(function (chain, file) {
+      return chain.then(function () {
+        return file.text().then(function (txt) {
+          if (auto || files.length > 1) {
+            return submitSriXmlText(txt);
+          }
+          var parsed = parseSriXmlClient(txt);
+          state.pendingXmlText = txt;
+          renderXmlPreview(parsed, null);
+        }).catch(function (err) {
+          toast(file.name + ": " + err.message);
+        });
+      });
+    }, Promise.resolve());
+  }
+
+  if ($("#xmlDrop")) {
+    $("#xmlDrop").addEventListener("click", function () { $("#xmlFiles").click(); });
+    $("#xmlDrop").addEventListener("dragover", function (e) { e.preventDefault(); $("#xmlDrop").classList.add("over"); });
+    $("#xmlDrop").addEventListener("dragleave", function () { $("#xmlDrop").classList.remove("over"); });
+    $("#xmlDrop").addEventListener("drop", function (e) {
+      e.preventDefault();
+      $("#xmlDrop").classList.remove("over");
+      handleXmlFiles(e.dataTransfer.files);
+    });
+  }
+  if ($("#xmlFiles")) {
+    $("#xmlFiles").addEventListener("change", function (e) {
+      handleXmlFiles(e.target.files);
+      e.target.value = "";
+    });
+  }
+
+  var searchTimer = null;
+  var lookupTimer = null;
+  var auditTimer = null;
+
+  document.addEventListener("input", function (e) {
+    if (e.target.id === "qs") {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () { renderAdminPanel("clientes"); }, 220);
+    }
+    if (e.target.id === "k1") {
+      var code = e.target.value.trim();
+      clearTimeout(lookupTimer);
+      if (!code) { $("#cfound").textContent = ""; return; }
+      lookupTimer = setTimeout(function () {
+        api("api/admin.php?action=client&code=" + encodeURIComponent(code)).then(function (d) {
+          $("#cfound").textContent = "Cliente: " + d.client.fullName + " · " + d.client.points + "/10 puntos";
+        }).catch(function () { $("#cfound").textContent = "No encontramos ese código"; });
+      }, 180);
+    }
+    if (e.target.id === "audUser") {
+      clearTimeout(auditTimer);
+      auditTimer = setTimeout(loadAudit, 220);
+    }
+  });
+
+  document.addEventListener("change", function (e) {
+    if (e.target.id === "accMonth" || e.target.id === "accBranch") loadAccounting();
+    if (e.target.id === "jeKind") syncAccountingDefaults();
+    if (e.target.id === "audCat" || e.target.id === "audSuspicious") loadAudit();
+
+    if (e.target.dataset && e.target.dataset.staffRole) {
+      var uid = Number(e.target.dataset.staffRole);
+      var newRole = e.target.value;
+      api("api/admin.php?action=staff_role", {
+        method: "PUT", body: JSON.stringify({ userId: uid, role: newRole })
+      }).then(function () {
+        toast("Rol actualizado");
+        loadRolesAndSecurity();
+      }).catch(function (err) { toast(err.message); });
+    }
+
+    if (e.target.id === "n1" || e.target.id === "n2") {
+      api("api/wallet.php?action=profile", {
+        method: "PATCH", body: JSON.stringify({ notifyPoints: $("#n1").checked, notifyPromos: $("#n2").checked })
+      }).then(function () { toast("Preferencias actualizadas"); })
+        .catch(function (err) { toast(err.message); });
+    }
+  });
+
+  document.addEventListener("submit", function (e) {
+    var f = e.target.dataset.form;
+    if (!f) return;
+    e.preventDefault();
+    if (state.busy) return;
+
+    if (f === "login") {
+      $("#loginErr").classList.remove("on");
+      state.busy = true;
+      api("api/auth.php?action=login", {
+        method: "POST", body: JSON.stringify({ email: $("#l1").value.trim(), password: $("#l2").value })
+      }).then(function (d) {
+        state.user = d.user;
+        e.target.reset();
+        location.hash = d.user.role === "CUSTOMER" ? "panel" : "admin";
+      }).catch(function (err) {
+        $("#loginErr").textContent = err.message;
+        $("#loginErr").classList.add("on");
+      }).finally(function () { state.busy = false; });
+    }
+
+    if (f === "register") {
+      $("#regErr").classList.remove("on");
+      state.busy = true;
+      api("api/auth.php?action=register", {
+        method: "POST",
+        body: JSON.stringify({
+          fullName: $("#r1").value.trim(), phone: $("#r2").value.trim(),
+          taxId: $("#rTax") ? $("#rTax").value.trim() : "",
+          email: $("#r3").value.trim(), password: $("#r4").value
+        })
+      }).then(function (d) {
+        state.user = d.user;
+        e.target.reset();
+        toast("Cuenta creada");
+        location.hash = "panel";
+      }).catch(function (err) {
+        $("#regErr").textContent = err.message;
+        $("#regErr").classList.add("on");
+      }).finally(function () { state.busy = false; });
+    }
+
+    if (f === "recover") {
+      state.busy = true;
+      api("api/auth.php?action=recover", { method: "POST", body: JSON.stringify({ email: $("#c1").value.trim() }) })
+        .then(function (d) { $("#recMsg").textContent = d.message; $("#recMsg").classList.add("on"); })
+        .catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "profile") {
+      state.busy = true;
+      api("api/wallet.php?action=profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          fullName: $("#e1").value.trim(),
+          phone: $("#e2").value.trim(),
+          taxId: $("#eTax") ? $("#eTax").value.trim() : "",
+          email: $("#e3").value.trim()
+        })
+      }).then(function () { toast("Cambios guardados"); return fillCustomerPanel(); })
+        .catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "pass") {
+      state.busy = true;
+      api("api/wallet.php?action=password", {
+        method: "POST", body: JSON.stringify({ currentPassword: $("#s0").value, newPassword: $("#s1").value })
+      }).then(function () { e.target.reset(); toast("Contraseña actualizada"); })
+        .catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "caja") {
+      state.busy = true;
+      $("#cajaBtn").disabled = true;
+      api("api/admin.php?action=caja", {
+        method: "POST",
+        body: JSON.stringify({
+          customerCode: $("#km1").value.trim(),
+          branchId: Number($("#curB").value),
+          productId: 0,
+          productName: $("#kmDesc").value.trim() || "Compra manual",
+          quantity: 1,
+          amountDollars: parseFloat($("#k2").value),
+          idempotencyKey: uuid()
+        })
+      }).then(function (d) {
+        var awarded = d.purchase ? Number(d.purchase.pointsAwarded) : 0;
+        toast(awarded > 0 ? "+" + awarded + " punto (" + d.pointsAfter + "/10)" : (d.purchase && d.purchase.note) || "Compra registrada");
+        e.target.reset();
+        return renderAdminPanel("caja");
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; $("#cajaBtn").disabled = false; });
+    }
+
+    if (f === "opts") {
+      var list = $("#optIn").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!list.length) { toast("Ingresa al menos una opción."); return; }
+      state.busy = true;
+      api("api/admin.php?action=options", { method: "PUT", body: JSON.stringify({ options: list }) })
+        .then(function () { toast("Opciones guardadas"); return renderAdminPanel("premios"); })
+        .catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "journal_entry") {
+      state.busy = true;
+      api("api/accounting.php?action=entry", {
+        method: "POST",
+        body: JSON.stringify({
+          entryKind: $("#jeKind").value,
+          entryDate: $("#jeDate").value,
+          branchId: Number($("#jeBranch").value),
+          reference: $("#jeRef").value.trim(),
+          debitAccountCode: $("#jeDebit").value,
+          creditAccountCode: $("#jeCredit").value,
+          description: $("#jeDesc").value.trim(),
+          amountDollars: parseFloat($("#jeAmt").value)
+        })
+      }).then(function () {
+        toast("Asiento contable registrado");
+        $("#jeRef").value = "";
+        $("#jeDesc").value = "";
+        $("#jeAmt").value = "";
+        loadAccounting();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "cash_close") {
+      state.busy = true;
+      api("api/accounting.php?action=cash_close", {
+        method: "POST",
+        body: JSON.stringify({
+          closureDate: $("#ccDate").value,
+          branchId: Number($("#ccBranch").value),
+          openingDollars: parseFloat($("#ccOpen").value || "0"),
+          countedDollars: parseFloat($("#ccCounted").value),
+          notes: $("#ccNotes").value.trim()
+        })
+      }).then(function (d) {
+        toast("Cierre guardado · Diferencia: " + money(d.differenceCents));
+        $("#ccNotes").value = "";
+        loadAccounting();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "create_role") {
+      var perms = $$('input[name="rperm"]:checked').map(function (c) { return c.value; });
+      if (!perms.length) { toast("Marca al menos un permiso."); return; }
+      state.busy = true;
+      api("api/admin.php?action=roles", {
+        method: "POST",
+        body: JSON.stringify({
+          code: $("#rlCode").value.trim(),
+          name: $("#rlName").value.trim(),
+          description: $("#rlDesc").value.trim(),
+          permissions: perms
+        })
+      }).then(function () {
+        toast("Rol creado correctamente");
+        e.target.reset();
+        loadRolesAndSecurity();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "create_staff") {
+      state.busy = true;
+      api("api/admin.php?action=staff_user", {
+        method: "POST",
+        body: JSON.stringify({
+          fullName: $("#stName").value.trim(),
+          email: $("#stEmail").value.trim(),
+          role: $("#stRole").value,
+          branchId: $("#stBranch").value ? Number($("#stBranch").value) : null,
+          password: $("#stPass").value
+        })
+      }).then(function () {
+        toast("Usuario interno creado");
+        e.target.reset();
+        loadRolesAndSecurity();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "branch_ip") {
+      var bid = Number(e.target.dataset.bid);
+      var ips = e.target.querySelector('input[name="ips"]').value.trim();
+      state.busy = true;
+      api("api/admin.php?action=branch_ips", {
+        method: "PUT", body: JSON.stringify({ branchId: bid, allowedIps: ips })
+      }).then(function () {
+        toast("IPs autorizadas guardadas");
+        loadRolesAndSecurity();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+  });
+
+  $("#demoDots").innerHTML = dots(6, 10);
+  window.addEventListener("hashchange", route);
+
+  loadPublicConfig().then(function () {
+    return api("api/auth.php?action=me")
+      .then(function (d) { state.user = d.user; })
+      .catch(function () { state.user = null; });
+  }).finally(function () {
+    route();
+    if (state.demoMode) {
+      toast("Vista previa local activa (sin PHP/MySQL)");
+    }
+  });
+})();

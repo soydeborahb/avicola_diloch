@@ -1,0 +1,67 @@
+name: Deploy to Hostinger (FTPS)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-hostinger
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Pre-deploy Hygiene & PHP Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify no secret config files are committed
+        run: |
+          if [ -f "public_html/api/config.php" ] || [ -f ".env" ]; then
+            echo "ERROR: Secret config file committed to Git!"
+            exit 1
+          fi
+
+      - name: PHP syntax lint
+        run: |
+          find public_html/api database -name "*.php" -print0 | xargs -0 -n1 php -l
+
+  deploy:
+    name: Sync public_html to Hostinger
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate FTP secrets are configured
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          if [ -z "$FTP_SERVER" ] || [ -z "$FTP_USERNAME" ] || [ -z "$FTP_PASSWORD" ]; then
+            echo "ERROR: Faltan los secrets FTP_SERVER, FTP_USERNAME o FTP_PASSWORD en GitHub (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
+      - name: Deploy public_html via FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ${{ secrets.FTP_PROTOCOL || 'ftps' }}
+          local-dir: ./public_html/
+          server-dir: ${{ secrets.FTP_SERVER_DIR || './' }}
+          exclude: |
+            **/.git*
+            **/.git*/**
+            api/config.php
+            **/.env*
+            **/.DS_Store
+            **/Thumbs.db
+            **/*.log
+            **/*.bak

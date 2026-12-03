@@ -1,0 +1,14 @@
+# Configuración real con credenciales MySQL (NUNCA subir a GitHub)
+public_html/api/config.php
+.env
+.env.*
+!.env.example
+
+# Logs, respaldos y archivos del sistema
+*.log
+*.sql.gz
+*.dump
+*.bak
+tmp/
+.DS_Store
+Thumbs.db

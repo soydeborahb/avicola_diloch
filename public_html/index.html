@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Avícola Diloch | Tarjeta de Fidelización y Gestión Integral</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css?v=4">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+  <script src="js/app.js?v=5" defer></script>
+</head>
+<body>
+
+<!-- PÚBLICO: Bienvenida -->
+<div id="v-inicio" class="view">
+  <header class="top">
+    <a class="logo" href="#inicio">Avícola <span>Diloch</span></a>
+    <nav>
+      <a href="#ubicaciones">Ubicaciones</a>
+      <a href="#ingresar">Ingresar</a>
+      <a class="cta" href="#registro">Crear cuenta</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div>
+      <img class="biglogo" alt="Logo de Avícola Diloch" src="images/logo-diloch.jpg" width="120" height="120">
+      <h1>Pollo fresco y puntos que se suman.</h1>
+      <p>En Avícola Diloch cada compra de $10 o más te da 1 punto. Junta 10 y completa tu tarjeta de fidelización, sin papelitos y desde tu celular.</p>
+      <div class="row">
+        <a class="btn red" href="#registro">Crear mi tarjeta</a>
+        <a class="btn ghost" href="#ubicaciones">Ver ubicaciones</a>
+      </div>
+    </div>
+    <div class="stamp" aria-label="Ejemplo de tarjeta de fidelización">
+      <h3>Tarjeta Diloch</h3>
+      <div class="dots" id="demoDots"></div>
+    </div>
+  </section>
+
+  <div class="band">
+    <ul>
+      <li><b>1. Compra</b>Desde $10 en cualquier local.</li>
+      <li><b>2. Muestra tu QR</b>Lo escaneamos en caja.</li>
+      <li><b>3. Suma 10 puntos</b>Completa tu tarjeta y canjea tu premio.</li>
+    </ul>
+  </div>
+
+  <section class="sec">
+    <div class="card" style="display:flex;gap:24px;align-items:center;flex-wrap:wrap">
+      <div class="qrbox" id="regQR"></div>
+      <div>
+        <h2>Crea tu tarjeta desde el celular</h2>
+        <p>Escanea este código y regístrate en un minuto.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="locHome">
+    <h2>Encuéntranos</h2>
+    <div class="grid locs"></div>
+  </section>
+
+  <footer>© Avícola Diloch · Guayaquil, Ecuador</footer>
+</div>
+
+<!-- PÚBLICO: Ubicaciones -->
+<div id="v-ubicaciones" class="view">
+  <header class="top">
+    <a class="logo" href="#inicio">Avícola <span>Diloch</span></a>
+    <nav>
+      <a href="#inicio">Inicio</a>
+      <a href="#ingresar">Ingresar</a>
+      <a class="cta" href="#registro">Crear cuenta</a>
+    </nav>
+  </header>
+  <section class="sec">
+    <h2>Nuestras ubicaciones</h2>
+    <div class="grid locs"></div>
+  </section>
+  <footer>© Avícola Diloch · Guayaquil, Ecuador</footer>
+</div>
+
+<!-- Ingresar -->
+<div id="v-ingresar" class="view">
+  <header class="top"><a class="logo" href="#inicio">Avícola <span>Diloch</span></a></header>
+  <div class="auth">
+    <form class="box" data-form="login">
+      <h2>Ingresar</h2>
+      <label for="l1">Correo</label>
+      <input id="l1" type="email" required autocomplete="email">
+      <label for="l2">Contraseña</label>
+      <input id="l2" type="password" required autocomplete="current-password">
+      <div class="row"><button class="btn red" type="submit">Ingresar</button></div>
+      <div class="msg err" id="loginErr"></div>
+      <p class="small" id="demoHint" style="display:none;background:var(--bg);padding:10px;border-radius:10px;border:2px dashed var(--ink)">
+        <b>Vista previa local (sin PHP/MySQL):</b><br>
+        Cliente: <code>cliente@ejemplo.com</code><br>
+        Admin total: <code>admin@diloch.com</code><br>
+        Cajero: <code>caja@diloch.com</code> · Contador: <code>contador@diloch.com</code><br>
+        (cualquier contraseña, o crea una cuenta nueva)
+      </p>
+      <p class="small">
+        <a href="#recuperar">Olvidé mi contraseña</a><br>
+        ¿Primera vez? <a href="#registro">Crea tu cuenta</a>
+      </p>
+    </form>
+  </div>
+</div>
+
+<!-- Registro -->
+<div id="v-registro" class="view">
+  <header class="top"><a class="logo" href="#inicio">Avícola <span>Diloch</span></a></header>
+  <div class="auth">
+    <form class="box" data-form="register">
+      <h2>Crear cuenta</h2>
+      <label for="r1">Nombre completo</label>
+      <input id="r1" required autocomplete="name">
+      <label for="r2">Celular</label>
+      <input id="r2" type="tel" required autocomplete="tel">
+      <label for="rTax">Cédula o RUC (para sumar puntos automático con tu factura SRI)</label>
+      <input id="rTax" inputmode="numeric" maxlength="13" placeholder="Ej. 0912345678">
+      <label for="r3">Correo</label>
+      <input id="r3" type="email" required autocomplete="email">
+      <label for="r4">Contraseña</label>
+      <input id="r4" type="password" minlength="6" required autocomplete="new-password">
+      <div class="row"><button class="btn red" type="submit">Crear mi tarjeta</button></div>
+      <div class="msg err" id="regErr"></div>
+      <p class="small">¿Ya tienes cuenta? <a href="#ingresar">Ingresar</a></p>
+    </form>
+  </div>
+</div>
+
+<!-- Recuperar -->
+<div id="v-recuperar" class="view">
+  <header class="top"><a class="logo" href="#inicio">Avícola <span>Diloch</span></a></header>
+  <div class="auth">
+    <form class="box" data-form="recover">
+      <h2>Recuperar contraseña</h2>
+      <p class="small" style="margin-top:0">Escribe tu correo y te enviaremos un enlace para crear una nueva contraseña.</p>
+      <label for="c1">Correo</label>
+      <input id="c1" type="email" required>
+      <div class="row"><button class="btn red" type="submit">Enviar enlace</button></div>
+      <div class="msg" id="recMsg"></div>
+      <p class="small"><a href="#ingresar">Volver a ingresar</a></p>
+    </form>
+  </div>
+</div>
+
+<!-- PANEL CLIENTE -->
+<div id="v-panel" class="view">
+  <div class="app">
+    <aside class="side">
+      <a class="logo" href="#panel">Avícola <span>Diloch</span></a>
+      <a href="#panel" data-p="panel">🏠 Inicio</a>
+      <a href="#tarjeta" data-p="tarjeta">🍗 Mi tarjeta y QR</a>
+      <a href="#mis-ubicaciones" data-p="mis-ubicaciones">📍 Ubicaciones</a>
+      <a href="#perfil" data-p="perfil">✏️ Mi perfil</a>
+      <a href="#ajustes" data-p="ajustes">⚙️ Configuración</a>
+      <a href="#soporte" data-p="soporte">💬 Soporte</a>
+      <a class="out" href="#salir">🚪 Cerrar sesión</a>
+    </aside>
+
+    <main class="main">
+      <section class="pane" id="p-panel">
+        <h1 id="hola">Hola</h1>
+        <div class="card">
+          <h3>Tus puntos</h3>
+          <div class="big"><span id="pn">0</span> / 10</div>
+          <div class="prog"><i id="pb"></i></div>
+          <p id="pt"></p>
+        </div>
+        <h2 style="margin-top:30px">Tus compras</h2>
+        <div class="wrap">
+          <table>
+            <thead><tr><th>Fecha</th><th>Sucursal</th><th>Producto</th><th>Total</th><th>Puntos</th></tr></thead>
+            <tbody id="hist"></tbody>
+          </table>
+        </div>
+        <h2 style="margin-top:30px">Premios ganados</h2>
+        <div class="wrap">
+          <table>
+            <thead><tr><th>Fecha</th><th>Sucursal</th><th>Premio</th></tr></thead>
+            <tbody id="rewH"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="pane" id="p-tarjeta">
+        <h1>Mi tarjeta</h1>
+        <div class="stamp" id="myStamp" style="transform:none;max-width:460px">
+          <h3>Tarjeta Diloch</h3>
+          <div class="dots" id="myDots"></div>
+        </div>
+        <div id="rewBox" style="margin-top:18px;max-width:560px"></div>
+        <h2 style="margin-top:30px">Tu código QR</h2>
+        <p>Muéstralo en caja (<b id="myCodeLabel">-</b>). Nuestro equipo lo escanea y tu punto se suma al instante.</p>
+        <div id="qr"></div>
+        <div class="card" style="max-width:560px">
+          <h3>Apple Wallet y Google Wallet</h3>
+          <p>Pronto podrás agregar tu tarjeta a tu billetera digital. Mientras tanto, siempre la tienes aquí.</p>
+          <div class="row">
+            <span class="btn ghost" aria-disabled="true">Apple Wallet · próximamente</span>
+            <span class="btn ghost" aria-disabled="true">Google Wallet · próximamente</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane" id="p-mis-ubicaciones">
+        <h1>Ubicaciones</h1>
+        <div class="grid locs"></div>
+      </section>
+
+      <section class="pane" id="p-perfil">
+        <h1>Mi perfil</h1>
+        <form class="card" data-form="profile" style="max-width:520px">
+          <label for="e1">Nombre completo</label><input id="e1" required>
+          <label for="e2">Celular</label><input id="e2" type="tel" required>
+          <label for="eTax">Cédula o RUC (vincula tus facturas SRI automáticamente)</label><input id="eTax" inputmode="numeric" maxlength="13" placeholder="Ej. 0912345678">
+          <label for="e3">Correo</label><input id="e3" type="email" required>
+          <div class="row"><button class="btn red" type="submit">Guardar cambios</button></div>
+        </form>
+      </section>
+
+      <section class="pane" id="p-ajustes">
+        <h1>Configuración</h1>
+        <div class="card" style="max-width:520px">
+          <h3>Avisos</h3>
+          <label class="check-inline"><input id="n1" type="checkbox"> Avisarme cuando sume un punto</label>
+          <label class="check-inline" style="margin-top:8px"><input id="n2" type="checkbox"> Avisarme de promociones</label>
+          <h3 style="margin-top:24px">Cambiar contraseña</h3>
+          <form data-form="pass">
+            <label for="s0">Contraseña actual</label>
+            <input id="s0" type="password" required autocomplete="current-password">
+            <label for="s1">Nueva contraseña</label>
+            <input id="s1" type="password" minlength="6" required autocomplete="new-password">
+            <div class="row"><button class="btn red" type="submit">Actualizar contraseña</button></div>
+          </form>
+        </div>
+      </section>
+
+      <section class="pane" id="p-soporte">
+        <h1>Soporte</h1>
+        <details><summary>¿Cómo gano puntos?</summary><p>Con cada compra de $10 o más sumas 1 punto. Muestra tu QR en caja.</p></details>
+        <details><summary>¿Qué pasa al llegar a 10 puntos?</summary><p>Tu tarjeta queda completa y puedes elegir y canjear tu premio en cualquier local.</p></details>
+        <details><summary>No me sumaron un punto</summary><p>Escríbenos con la fecha y el local de tu compra y lo revisamos.</p></details>
+        <div class="row"><a class="btn red" href="mailto:soporte@avicoladiloch.com">Escribir a soporte</a></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- PANEL ADMIN / CAJA / CONTABILIDAD / ROLES / AUDITORÍA -->
+<div id="v-admin" class="view">
+  <div class="app">
+    <aside class="side">
+      <a class="logo" href="#admin">Diloch <span>Admin</span></a>
+      <label for="curB" style="color:#fff;margin:4px 8px 2px;font-size:.85rem">Local actual</label>
+      <select id="curB" style="margin:0 0 10px"></select>
+      <a href="#admin" data-a="admin" id="navResumen">📊 Resumen</a>
+      <a href="#caja" data-a="caja" id="navCaja">🧾 Caja</a>
+      <a href="#clientes" data-a="clientes" id="navClientes">👥 Clientes</a>
+      <a href="#premios" data-a="premios" id="navPremios">🎁 Premios</a>
+      <a href="#contabilidad" data-a="contabilidad" id="navContabilidad">📒 Contabilidad</a>
+      <a href="#roles" data-a="roles" id="navRoles">🔑 Roles y Seguridad</a>
+      <a href="#auditoria" data-a="auditoria" id="navAuditoria">🛡️ Auditoría</a>
+      <a href="#qr-registro" data-a="qr-registro">🔳 QR de registro</a>
+      <a class="out" href="#salir">🚪 Cerrar sesión</a>
+    </aside>
+
+    <main class="main">
+      <!-- RESUMEN + KPIs + GRÁFICOS -->
+      <section class="pane" id="a-admin">
+        <h1>Resumen e Indicadores</h1>
+        <div class="grid" id="kpis"></div>
+
+        <div class="charts">
+          <div class="card">
+            <h3>Ventas por sucursal ($)</h3>
+            <div id="chartBarBranch"></div>
+          </div>
+          <div class="card">
+            <h3>Participación de productos vendidos</h3>
+            <div id="chartPieProducts"></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:18px">
+          <h3>Evolución de ventas recientes ($)</h3>
+          <div id="chartBarDaily"></div>
+        </div>
+
+        <h2 style="margin-top:28px">Por sucursal</h2>
+        <div class="wrap"><table><thead><tr><th>Sucursal</th><th>Compras</th><th>Ventas</th><th>Puntos dados</th></tr></thead><tbody id="brt"></tbody></table></div>
+        <h2 style="margin-top:28px">Últimas compras</h2>
+        <div class="wrap"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Producto</th><th>Sucursal</th><th>Total</th><th>Puntos</th></tr></thead><tbody id="recent"></tbody></table></div>
+      </section>
+
+      <!-- CAJA (IMPORTACIÓN XML SRI + RESPALDO MANUAL) -->
+      <section class="pane" id="a-caja">
+        <h1>Caja · Facturas XML del SRI</h1>
+
+        <div class="card" style="max-width:780px">
+          <p>
+            No necesitas volver a digitar productos ni totales. Sube el <b>.xml</b> que genera tu sistema de facturación del SRI:
+            el sistema lee la <b>clave de acceso</b> (evita duplicados), todos los productos facturados, el total exacto y acredita puntos + asiento contable automáticamente.
+          </p>
+
+          <label for="k1">Código QR del cliente (opcional si el XML ya trae su Cédula/RUC)</label>
+          <input id="k1" placeholder="Escanea DILOCH-D001 o deja vacío para buscar por Cédula del XML" autocomplete="off">
+          <div id="cfound" class="small"></div>
+
+          <div class="dropzone" id="xmlDrop" tabindex="0">
+            <b>📄 Arrastra aquí uno o varios archivos XML del SRI</b>
+            <span>o haz clic para seleccionarlos desde la carpeta de tu sistema de facturación</span>
+            <input id="xmlFiles" type="file" accept=".xml,text/xml" multiple hidden>
+          </div>
+
+          <div class="row" style="justify-content:space-between">
+            <label class="check-inline">
+              <input id="xmlAutoSubmit" type="checkbox" checked> Procesar y acreditar automáticamente al cargar el XML
+            </label>
+            <button type="button" class="btn sm ghost" data-act="sample-xml">⬇️ Descargar XML SRI de ejemplo</button>
+          </div>
+
+          <div id="xmlPreviewWrap" style="margin-top:16px"></div>
+        </div>
+
+        <details style="max-width:780px;margin-top:18px">
+          <summary>⚙️ ¿Cómo automatizar 100% sin subir archivos manualmente? (Carpeta vigilada)</summary>
+          <p class="small">
+            Si tu software de facturación guarda los <code>.xml</code> en una carpeta fija de Windows (por ejemplo <code>C:\FacturasSRI\XML</code>),
+            ejecuta el script <code>tools/watch-sri-xml.ps1</code> incluido en el proyecto apuntando a <code>https://tudominio.com/api/sri_webhook.php</code> con tu clave <code>sri_webhook_key</code>.
+            Cada factura nueva se enviará sola a la web en segundos.
+          </p>
+        </details>
+
+        <details style="max-width:780px;margin-top:10px">
+          <summary>📝 Registro manual rápido (respaldo sin XML)</summary>
+          <form data-form="caja" style="margin-top:12px">
+            <label for="km1">Código del cliente</label>
+            <input id="km1" placeholder="DILOCH-D001" autocomplete="off" required>
+            <div class="grid2" style="gap:12px">
+              <div>
+                <label for="kmDesc">Concepto / Referencia</label>
+                <input id="kmDesc" placeholder="Ticket / Nota de venta" required>
+              </div>
+              <div>
+                <label for="k2">Total de la compra ($)</label>
+                <input id="k2" type="number" step="0.01" min="0.01" required>
+              </div>
+            </div>
+            <div class="row"><button class="btn red" type="submit" id="cajaBtn">Registrar compra manual</button></div>
+          </form>
+        </details>
+      </section>
+
+      <!-- CLIENTES -->
+      <section class="pane" id="a-clientes">
+        <h1>Clientes</h1>
+        <label for="qs" style="margin-top:0">Buscar</label>
+        <input id="qs" placeholder="Nombre, correo, celular o código" style="max-width:420px;margin-bottom:16px">
+        <div class="wrap">
+          <table>
+            <thead><tr><th>Código</th><th>Nombre</th><th>Celular</th><th>Correo</th><th>Compras</th><th>Gastado</th><th>Puntos</th><th></th></tr></thead>
+            <tbody id="ctb"></tbody>
+          </table>
+        </div>
+        <div id="cdet"></div>
+      </section>
+
+      <!-- PREMIOS -->
+      <section class="pane" id="a-premios">
+        <h1>Premios</h1>
+        <h2>Por retirar</h2>
+        <div class="wrap"><table><thead><tr><th>Cliente</th><th>Premio</th><th></th></tr></thead><tbody id="pend"></tbody></table></div>
+        <h2 style="margin-top:30px">Entregados</h2>
+        <div class="wrap"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Sucursal</th><th>Premio</th></tr></thead><tbody id="deliv"></tbody></table></div>
+        <form class="card" data-form="opts" id="optsForm" style="max-width:620px;margin-top:30px">
+          <h3>Opciones de premio</h3>
+          <p>Las que verá el cliente al completar su tarjeta, separadas por comas.</p>
+          <input id="optIn" aria-label="Opciones de premio">
+          <div class="row"><button class="btn red" type="submit">Guardar</button></div>
+        </form>
+      </section>
+
+      <!-- CONTABILIDAD -->
+      <section class="pane" id="a-contabilidad">
+        <h1>Contabilidad y Reportería</h1>
+        <div class="filters">
+          <div>
+            <label for="accMonth">Mes contable</label>
+            <input id="accMonth" type="month">
+          </div>
+          <div>
+            <label for="accBranch">Sucursal</label>
+            <select id="accBranch"></select>
+          </div>
+          <div class="row" style="margin:0">
+            <button type="button" class="btn sm" data-act="export-journal">📥 Libro Diario CSV</button>
+            <button type="button" class="btn sm" data-act="export-balance">📥 Balance CSV</button>
+            <button type="button" class="btn sm ghost" data-act="print-report">🖨️ Imprimir</button>
+          </div>
+        </div>
+
+        <div class="subtabs" id="accTabs">
+          <button type="button" class="on" data-acc="caja-cuadro">💵 Cuadro de Caja</button>
+          <button type="button" data-acc="diario">📖 Libro Diario</button>
+          <button type="button" data-acc="balance">⚖️ Balance General</button>
+          <button type="button" data-acc="nuevo-asiento" id="accNewBtn">➕ Ingreso / Egreso / Asiento</button>
+        </div>
+
+        <div class="subpane on" id="acc-caja-cuadro">
+          <div class="grid" id="accKpis"></div>
+          <div class="grid2" style="margin-top:20px">
+            <form class="card" data-form="cash_close" id="cashCloseForm">
+              <h3>Arqueo / Cierre de Cuadro de Caja</h3>
+              <label for="ccDate">Fecha de cierre</label>
+              <input id="ccDate" type="date" required>
+              <label for="ccBranch">Sucursal</label>
+              <select id="ccBranch"></select>
+              <label for="ccOpen">Saldo inicial en caja ($)</label>
+              <input id="ccOpen" type="number" step="0.01" min="0" value="0.00" required>
+              <label for="ccCounted">Efectivo físico contado ($)</label>
+              <input id="ccCounted" type="number" step="0.01" min="0" required>
+              <label for="ccNotes">Observaciones</label>
+              <input id="ccNotes" placeholder="Ej. Billetes verificados sin novedad">
+              <div class="row"><button class="btn red" type="submit">Guardar cierre de caja</button></div>
+            </form>
+            <div class="card">
+              <h3>Cierres de caja del mes</h3>
+              <div class="wrap">
+                <table>
+                  <thead><tr><th>Fecha</th><th>Sucursal</th><th>Esperado</th><th>Contado</th><th>Dif.</th></tr></thead>
+                  <tbody id="closuresTb"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="subpane" id="acc-diario">
+          <h2>Libro Diario del Mes</h2>
+          <div class="wrap">
+            <table>
+              <thead><tr><th>Fecha</th><th>Tipo</th><th>Sucursal</th><th>Ref.</th><th>Descripción</th><th>Cuentas (Debe / Haber)</th><th>Monto</th><th>Estado</th><th></th></tr></thead>
+              <tbody id="journalTb"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="subpane" id="acc-balance">
+          <h2>Balance General y Estado de Resultados</h2>
+          <div class="grid2" id="balanceWrap"></div>
+        </div>
+
+        <div class="subpane" id="acc-nuevo-asiento">
+          <form class="card" data-form="journal_entry" style="max-width:640px">
+            <h3>Registrar Ingreso, Egreso o Asiento Contable</h3>
+            <div class="grid2" style="gap:12px">
+              <div>
+                <label for="jeKind">Tipo de movimiento</label>
+                <select id="jeKind">
+                  <option value="INCOME">Ingreso</option>
+                  <option value="EXPENSE" selected>Egreso / Gasto</option>
+                  <option value="ADJUSTMENT">Asiento contable manual</option>
+                </select>
+              </div>
+              <div>
+                <label for="jeDate">Fecha</label>
+                <input id="jeDate" type="date" required>
+              </div>
+            </div>
+            <div class="grid2" style="gap:12px">
+              <div>
+                <label for="jeBranch">Sucursal</label>
+                <select id="jeBranch"></select>
+              </div>
+              <div>
+                <label for="jeRef">Comprobante / Factura</label>
+                <input id="jeRef" placeholder="FAC-00123">
+              </div>
+            </div>
+            <div class="grid2" style="gap:12px">
+              <div>
+                <label for="jeDebit">Cuenta Debe</label>
+                <select id="jeDebit"></select>
+              </div>
+              <div>
+                <label for="jeCredit">Cuenta Haber</label>
+                <select id="jeCredit"></select>
+              </div>
+            </div>
+            <label for="jeDesc">Descripción</label>
+            <input id="jeDesc" placeholder="Ej. Compra de lote de pollos / Pago de energía eléctrica" required>
+            <label for="jeAmt">Monto ($)</label>
+            <input id="jeAmt" type="number" step="0.01" min="0.01" required>
+            <div class="row"><button class="btn red" type="submit">Registrar asiento</button></div>
+          </form>
+        </div>
+      </section>
+
+      <!-- ROLES, USUARIOS E IPs AUTORIZADAS -->
+      <section class="pane" id="a-roles">
+        <h1>Roles, Usuarios y Control de IPs</h1>
+        <div class="grid2">
+          <form class="card" data-form="create_role">
+            <h3>Crear rol personalizado</h3>
+            <label for="rlCode">Código del rol</label>
+            <input id="rlCode" placeholder="SUPERVISOR_LOCAL" required>
+            <label for="rlName">Nombre visible</label>
+            <input id="rlName" placeholder="Supervisor de Sucursal" required>
+            <label for="rlDesc">Descripción</label>
+            <input id="rlDesc" placeholder="Supervisa ventas, clientes y arqueo de caja">
+            <label>Permisos asignados</label>
+            <div class="perm-grid" id="permCheckboxes"></div>
+            <div class="row"><button class="btn red" type="submit">Crear rol</button></div>
+          </form>
+
+          <form class="card" data-form="create_staff">
+            <h3>Crear usuario interno (Staff)</h3>
+            <label for="stName">Nombre completo</label>
+            <input id="stName" required>
+            <label for="stEmail">Correo</label>
+            <input id="stEmail" type="email" required>
+            <div class="grid2" style="gap:12px">
+              <div>
+                <label for="stRole">Rol</label>
+                <select id="stRole"></select>
+              </div>
+              <div>
+                <label for="stBranch">Sucursal asignada</label>
+                <select id="stBranch"></select>
+              </div>
+            </div>
+            <label for="stPass">Contraseña inicial</label>
+            <input id="stPass" type="password" minlength="6" required>
+            <div class="row"><button class="btn red" type="submit">Crear usuario</button></div>
+          </form>
+        </div>
+
+        <h2 style="margin-top:28px">Roles definidos en el sistema</h2>
+        <div class="wrap">
+          <table>
+            <thead><tr><th>Código</th><th>Nombre</th><th>Descripción</th><th>Permisos</th></tr></thead>
+            <tbody id="rolesTb"></tbody>
+          </table>
+        </div>
+
+        <h2 style="margin-top:28px">Equipo interno</h2>
+        <div class="wrap">
+          <table>
+            <thead><tr><th>Nombre</th><th>Correo</th><th>Rol actual</th><th>Sucursal</th><th>Cambiar rol</th></tr></thead>
+            <tbody id="staffTb"></tbody>
+          </table>
+        </div>
+
+        <h2 style="margin-top:28px">IPs autorizadas por sucursal (Anti-ventas desde casa)</h2>
+        <p class="small" style="margin-top:0">Si un empleado inicia sesión o registra una venta desde una IP distinta a las autorizadas en su sucursal, se marcará como alerta roja en Auditoría.</p>
+        <div class="grid" id="branchIpsWrap"></div>
+      </section>
+
+      <!-- AUDITORÍA FORENSE + CONCILIACIÓN -->
+      <section class="pane" id="a-auditoria">
+        <h1>Auditoría Forense y Conciliación</h1>
+        <div class="row" style="margin-bottom:18px" id="reconcileRow">
+          <button class="btn red" type="button" data-act="reconcile">Ejecutar conciliación de libro mayor (Wallet)</button>
+        </div>
+
+        <h2>Conciliaciones recientes</h2>
+        <div class="wrap">
+          <table>
+            <thead><tr><th>Fecha</th><th>Ejecutado por</th><th>Billeteras</th><th>Discrepancias</th><th>Estado</th></tr></thead>
+            <tbody id="reconTb"></tbody>
+          </table>
+        </div>
+
+        <h2 style="margin-top:28px">Actividad detallada de usuarios, clics e IPs</h2>
+        <div class="filters">
+          <div>
+            <label for="audUser">Filtrar por usuario/correo</label>
+            <input id="audUser" placeholder="ej. caja@diloch.com">
+          </div>
+          <div>
+            <label for="audCat">Tipo de evento</label>
+            <select id="audCat">
+              <option value="ALL">Todos</option>
+              <option value="TRANSACTION">Transacciones (Ventas / Canjes)</option>
+              <option value="CLICK">Clics e interacción UI</option>
+              <option value="ACCOUNTING">Contabilidad</option>
+              <option value="AUTH">Inicios y cierres de sesión</option>
+              <option value="SECURITY">Alertas de seguridad</option>
+              <option value="ADMIN">Cambios administrativos</option>
+            </select>
+          </div>
+          <div>
+            <label class="check-inline" style="padding:10px 0">
+              <input id="audSuspicious" type="checkbox"> Solo alertas de IP externa (no autorizada)
+            </label>
+          </div>
+        </div>
+
+        <div class="wrap">
+          <table>
+            <thead><tr><th>Fecha y hora exacta</th><th>Usuario / Rol</th><th>Categoría</th><th>Qué hizo / Qué clic dio</th><th>Sucursal</th><th>IP y Verificación</th></tr></thead>
+            <tbody id="auditTb"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- QR DE REGISTRO -->
+      <section class="pane" id="a-qr-registro">
+        <h1>QR de registro</h1>
+        <p>Imprímelo y ponlo en cada local: el cliente lo escanea y crea su tarjeta.</p>
+        <div class="qrbox" id="regQR2"></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+</body>
+</html>

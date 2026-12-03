@@ -1,0 +1,258 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/_bootstrap.php';
+
+verify_same_origin();
+
+$action = (string)($_GET['action'] ?? 'me');
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$pdo = db();
+$cfg = load_config();
+$pointsPerCard = (int)($cfg['points_per_card'] ?? 10);
+$minPurchaseDollars = ((int)($cfg['min_purchase_for_point_cents'] ?? 1000)) / 100;
+
+if ($method === 'GET' && $action === 'me') {
+    $user = require_role(['CUSTOMER', 'OPERATOR', 'AUDITOR', 'ADMIN']);
+
+    $wSt = $pdo->prepare('SELECT id, account_code, current_balance, unit_label, status FROM wallet_accounts WHERE user_id = ? LIMIT 1');
+    $wSt->execute([$user['id']]);
+    $wallet = $wSt->fetch();
+
+    $options = $pdo->query(
+        'SELECT id, title, points_required FROM reward_options WHERE is_active = 1 ORDER BY sort_order ASC, id ASC'
+    )->fetchAll();
+
+    if (!$wallet) {
+        json_response(200, [
+            'user' => $user,
+            'wallet' => null,
+            'purchases' => [],
+            'redemptions' => [],
+            'pendingRedemption' => null,
+            'rewardOptions' => $options,
+            'pointsPerCard' => $pointsPerCard,
+            'minPurchaseDollars' => $minPurchaseDollars,
+        ]);
+    }
+
+    $walletId = (int)$wallet['id'];
+
+    $pSt = $pdo->prepare(
+        'SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note, p.created_at, b.name AS branch_name
+         FROM purchases p
+         INNER JOIN branches b ON b.id = p.branch_id
+         WHERE p.wallet_id = ?
+         ORDER BY p.created_at DESC
+         LIMIT 50'
+    );
+    $pSt->execute([$walletId]);
+    $purchases = $pSt->fetchAll();
+
+    $rSt = $pdo->prepare(
+        'SELECT r.id, r.voucher_code, r.reward_title, r.amount, r.status, r.created_at, r.delivered_at, b.name AS branch_name
+         FROM redemptions r
+         LEFT JOIN branches b ON b.id = r.branch_id
+         WHERE r.wallet_id = ?
+         ORDER BY r.created_at DESC
+         LIMIT 30'
+    );
+    $rSt->execute([$walletId]);
+    $allRedemptions = $rSt->fetchAll();
+
+    $pending = null;
+    $completed = [];
+    foreach ($allRedemptions as $r) {
+        if ($r['status'] === 'PENDING_PICKUP' && $pending === null) {
+            $pending = $r;
+        } elseif ($r['status'] === 'COMPLETED') {
+            $completed[] = $r;
+        }
+    }
+
+    json_response(200, [
+        'user' => $user,
+        'wallet' => [
+            'id' => $walletId,
+            'accountCode' => $wallet['account_code'],
+            'qrPayload' => 'DILOCH-' . $wallet['account_code'],
+            'currentBalance' => (int)$wallet['current_balance'],
+            'unitLabel' => $wallet['unit_label'],
+            'status' => $wallet['status'],
+        ],
+        'purchases' => $purchases,
+        'redemptions' => $completed,
+        'pendingRedemption' => $pending,
+        'rewardOptions' => $options,
+        'pointsPerCard' => $pointsPerCard,
+        'minPurchaseDollars' => $minPurchaseDollars,
+    ]);
+}
+
+if ($method === 'POST' && $action === 'select-reward') {
+    $user = require_role(['CUSTOMER']);
+    $body = read_json_body();
+    $optionId = (int)($body['rewardOptionId'] ?? 0);
+    if ($optionId <= 0) {
+        json_error(400, 'Selecciona una opción de premio válida.');
+    }
+
+    $optSt = $pdo->prepare('SELECT id, title FROM reward_options WHERE id = ? AND is_active = 1 LIMIT 1');
+    $optSt->execute([$optionId]);
+    $option = $optSt->fetch();
+    if (!$option) {
+        json_error(404, 'Opción de premio no disponible.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $wSt = $pdo->prepare('SELECT id, current_balance, status FROM wallet_accounts WHERE user_id = ? FOR UPDATE');
+        $wSt->execute([$user['id']]);
+        $wallet = $wSt->fetch();
+
+        if (!$wallet) {
+            $pdo->rollBack();
+            json_error(404, 'Billetera no encontrada.');
+        }
+        if ($wallet['status'] !== 'ACTIVE') {
+            $pdo->rollBack();
+            json_error(409, 'Tu tarjeta no está activa.');
+        }
+        if ((int)$wallet['current_balance'] < $pointsPerCard) {
+            $pdo->rollBack();
+            json_error(400, "Necesitas {$pointsPerCard} puntos para elegir tu premio.");
+        }
+
+        $pChk = $pdo->prepare('SELECT id, voucher_code, reward_title, status FROM redemptions WHERE wallet_id = ? AND status = "PENDING_PICKUP" LIMIT 1');
+        $pChk->execute([(int)$wallet['id']]);
+        $existingPending = $pChk->fetch();
+        if ($existingPending) {
+            $pdo->commit();
+            json_response(200, ['redemption' => $existingPending]);
+        }
+
+        $voucherCode = 'CANJE-' . strtoupper(bin2hex(random_bytes(4)));
+        $ins = $pdo->prepare(
+            'INSERT INTO redemptions (wallet_id, voucher_code, reward_title, amount, status)
+             VALUES (?, ?, ?, ?, "PENDING_PICKUP")'
+        );
+        $ins->execute([(int)$wallet['id'], $voucherCode, $option['title'], $pointsPerCard]);
+        $redemptionId = (int)$pdo->lastInsertId();
+
+        $pdo->commit();
+
+        write_audit_log($user['id'], 'REWARD_SELECTED', 'REDEMPTION', (string)$redemptionId, [
+            'walletId' => (int)$wallet['id'],
+            'rewardTitle' => $option['title'],
+            'voucherCode' => $voucherCode,
+        ]);
+
+        json_response(201, [
+            'redemption' => [
+                'id' => $redemptionId,
+                'voucher_code' => $voucherCode,
+                'reward_title' => $option['title'],
+                'status' => 'PENDING_PICKUP',
+            ],
+        ]);
+    } catch (Throwable) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        json_error(500, 'No se pudo registrar la selección del premio.');
+    }
+}
+
+if ($method === 'PATCH' && $action === 'profile') {
+    $user = require_role(['CUSTOMER', 'OPERATOR', 'AUDITOR', 'ADMIN']);
+    $body = read_json_body();
+
+    $fields = [];
+    $params = [];
+
+    if (array_key_exists('fullName', $body)) {
+        $name = trim((string)$body['fullName']);
+        if (mb_strlen($name) < 2 || mb_strlen($name) > 140) {
+            json_error(400, 'Nombre inválido.');
+        }
+        $fields[] = 'full_name = ?';
+        $params[] = $name;
+    }
+    if (array_key_exists('phone', $body)) {
+        $phone = trim((string)$body['phone']);
+        if (strlen($phone) < 7 || strlen($phone) > 30) {
+            json_error(400, 'Celular inválido.');
+        }
+        $fields[] = 'phone = ?';
+        $params[] = $phone;
+    }
+    if (array_key_exists('taxId', $body)) {
+        $taxId = preg_replace('/\D+/', '', trim((string)$body['taxId'])) ?? '';
+        if ($taxId !== '' && (strlen($taxId) < 10 || strlen($taxId) > 13)) {
+            json_error(400, 'Cédula o RUC inválido (10 a 13 dígitos).');
+        }
+        $fields[] = 'tax_id = ?';
+        $params[] = $taxId !== '' ? $taxId : null;
+    }
+    if (array_key_exists('email', $body)) {
+        $email = strtolower(trim((string)$body['email']));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
+            json_error(400, 'Correo inválido.');
+        }
+        if ($email !== $user['email']) {
+            $cSt = $pdo->prepare('SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1');
+            $cSt->execute([$email, $user['id']]);
+            if ($cSt->fetch()) {
+                json_error(409, 'Ese correo ya está en uso por otra cuenta.');
+            }
+            $fields[] = 'email = ?';
+            $params[] = $email;
+        }
+    }
+    if (array_key_exists('notifyPoints', $body)) {
+        $fields[] = 'notify_points = ?';
+        $params[] = $body['notifyPoints'] ? 1 : 0;
+    }
+    if (array_key_exists('notifyPromos', $body)) {
+        $fields[] = 'notify_promos = ?';
+        $params[] = $body['notifyPromos'] ? 1 : 0;
+    }
+
+    if ($fields !== []) {
+        $params[] = $user['id'];
+        $sql = 'UPDATE users SET ' . implode(', ', $fields) . ' WHERE id = ?';
+        $pdo->prepare($sql)->execute($params);
+        write_audit_log($user['id'], 'PROFILE_UPDATED', 'USER', (string)$user['id']);
+    }
+
+    json_response(200, ['ok' => true]);
+}
+
+if ($method === 'POST' && $action === 'password') {
+    $user = require_role(['CUSTOMER', 'OPERATOR', 'AUDITOR', 'ADMIN']);
+    $body = read_json_body();
+    $currentPassword = (string)($body['currentPassword'] ?? '');
+    $newPassword = (string)($body['newPassword'] ?? '');
+
+    if (strlen($newPassword) < 6 || strlen($newPassword) > 128) {
+        json_error(400, 'La nueva contraseña debe tener al menos 6 caracteres.');
+    }
+
+    $st = $pdo->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
+    $st->execute([$user['id']]);
+    $row = $st->fetch();
+    if (!$row || !password_verify($currentPassword, (string)$row['password_hash'])) {
+        json_error(400, 'La contraseña actual es incorrecta.');
+    }
+
+    $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+    $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$newHash, $user['id']]);
+    $pdo->prepare('UPDATE user_sessions SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND revoked_at IS NULL')->execute([$user['id']]);
+
+    create_session_cookie($user['id']);
+    write_audit_log($user['id'], 'PASSWORD_CHANGED', 'USER', (string)$user['id']);
+
+    json_response(200, ['ok' => true]);
+}
+
+json_error(404, 'Acción no encontrada.');

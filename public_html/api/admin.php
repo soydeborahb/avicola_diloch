@@ -1,0 +1,875 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/_bootstrap.php';
+require_once __DIR__ . '/_sri_xml.php';
+
+verify_same_origin();
+
+$action = (string)($_GET['action'] ?? 'overview');
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$pdo = db();
+$cfg = load_config();
+$minPurchaseCents = (int)($cfg['min_purchase_for_point_cents'] ?? 1000);
+$pointsPerCard = (int)($cfg['points_per_card'] ?? 10);
+
+if ($method === 'GET' && $action === 'overview') {
+    require_permission('resumen.ver');
+    $q = strtolower(trim((string)($_GET['q'] ?? '')));
+
+    $branches = $pdo->query('SELECT id, code, name, allowed_ips FROM branches WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
+    $products = $pdo->query('SELECT id, sku, name, unit_price_cents FROM products WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
+
+    $branchStats = $pdo->query(
+        'SELECT b.id AS branchId, b.name AS branchName,
+                COUNT(p.id) AS purchaseCount,
+                COALESCE(SUM(p.amount_cents), 0) AS totalAmountCents,
+                COALESCE(SUM(p.points_awarded), 0) AS totalPointsAwarded
+         FROM branches b
+         LEFT JOIN purchases p ON p.branch_id = b.id
+         WHERE b.is_active = 1
+         GROUP BY b.id, b.name
+         ORDER BY b.id ASC'
+    )->fetchAll();
+
+    $productStats = $pdo->query(
+        'SELECT product_name AS productName,
+                ROUND(COALESCE(SUM(quantity), 0), 2) AS unitsSold,
+                COUNT(DISTINCT purchase_id) AS orderCount,
+                COALESCE(SUM(total_cents), 0) AS totalAmountCents
+         FROM purchase_items
+         GROUP BY product_name
+         ORDER BY unitsSold DESC, totalAmountCents DESC
+         LIMIT 8'
+    )->fetchAll();
+
+    if ($productStats === []) {
+        $productStats = $pdo->query(
+            'SELECT p.product_name AS productName,
+                    COALESCE(SUM(p.quantity), 0) AS unitsSold,
+                    COUNT(p.id) AS orderCount,
+                    COALESCE(SUM(p.amount_cents), 0) AS totalAmountCents
+             FROM purchases p
+             GROUP BY p.product_name
+             ORDER BY unitsSold DESC, totalAmountCents DESC
+             LIMIT 8'
+        )->fetchAll();
+    }
+
+    $dailySales = $pdo->query(
+        'SELECT DATE(created_at) AS saleDate,
+                COUNT(*) AS orderCount,
+                COALESCE(SUM(amount_cents), 0) AS totalAmountCents
+         FROM purchases
+         GROUP BY DATE(created_at)
+         ORDER BY saleDate DESC
+         LIMIT 7'
+    )->fetchAll();
+    $dailySales = array_reverse($dailySales);
+
+    $recentPurchases = $pdo->query(
+        'SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note, p.created_at,
+                b.name AS branch_name, u.full_name AS customer_name, w.account_code
+         FROM purchases p
+         INNER JOIN branches b ON b.id = p.branch_id
+         INNER JOIN wallet_accounts w ON w.id = p.wallet_id
+         INNER JOIN users u ON u.id = w.user_id
+         ORDER BY p.created_at DESC
+         LIMIT 12'
+    )->fetchAll();
+
+    $allClients = $pdo->query(
+        'SELECT w.id AS walletId, w.account_code AS accountCode, w.current_balance AS points, w.status AS walletStatus,
+                u.full_name AS fullName, COALESCE(u.phone, "") AS phone, u.email,
+                COUNT(p.id) AS purchaseCount, COALESCE(SUM(p.amount_cents), 0) AS totalSpentCents,
+                (SELECT r.reward_title FROM redemptions r WHERE r.wallet_id = w.id AND r.status = "PENDING_PICKUP" LIMIT 1) AS pendingRewardTitle
+         FROM wallet_accounts w
+         INNER JOIN users u ON u.id = w.user_id
+         LEFT JOIN purchases p ON p.wallet_id = w.id
+         WHERE u.role = "CUSTOMER"
+         GROUP BY w.id, w.account_code, w.current_balance, w.status, u.full_name, u.phone, u.email
+         ORDER BY w.id ASC'
+    )->fetchAll();
+
+    $filteredClients = $q === '' ? $allClients : array_values(array_filter($allClients, static function (array $c) use ($q): bool {
+        $hay = strtolower($c['fullName'] . ' ' . $c['email'] . ' ' . $c['phone'] . ' ' . $c['accountCode']);
+        return strpos($hay, $q) !== false;
+    }));
+
+    $pendingRedemptions = $pdo->query(
+        'SELECT r.id, r.voucher_code, r.reward_title, r.created_at, w.account_code, u.full_name AS customer_name
+         FROM redemptions r
+         INNER JOIN wallet_accounts w ON w.id = r.wallet_id
+         INNER JOIN users u ON u.id = w.user_id
+         WHERE r.status = "PENDING_PICKUP"
+         ORDER BY r.created_at ASC'
+    )->fetchAll();
+
+    $deliveredRedemptions = $pdo->query(
+        'SELECT r.id, r.voucher_code, r.reward_title, r.delivered_at, b.name AS branch_name, u.full_name AS customer_name, w.account_code
+         FROM redemptions r
+         INNER JOIN wallet_accounts w ON w.id = r.wallet_id
+         INNER JOIN users u ON u.id = w.user_id
+         LEFT JOIN branches b ON b.id = r.branch_id
+         WHERE r.status = "COMPLETED"
+         ORDER BY r.delivered_at DESC
+         LIMIT 20'
+    )->fetchAll();
+
+    $deliveredCount = (int)$pdo->query('SELECT COUNT(*) FROM redemptions WHERE status = "COMPLETED"')->fetchColumn();
+    $rewardOptions = $pdo->query('SELECT id, title FROM reward_options WHERE is_active = 1 ORDER BY sort_order ASC, id ASC')->fetchAll();
+
+    $totalPurchases = 0;
+    $totalSalesCents = 0;
+    $totalPointsIssued = 0;
+    foreach ($branchStats as $bs) {
+        $totalPurchases += (int)$bs['purchaseCount'];
+        $totalSalesCents += (int)$bs['totalAmountCents'];
+        $totalPointsIssued += (int)$bs['totalPointsAwarded'];
+    }
+
+    $avgTicketCents = $totalPurchases > 0 ? (int)round($totalSalesCents / $totalPurchases) : 0;
+    $topProduct = $productStats[0] ?? null;
+
+    json_response(200, [
+        'branches' => $branches,
+        'products' => $products,
+        'kpis' => [
+            'totalClients' => count($allClients),
+            'totalPurchases' => $totalPurchases,
+            'totalSalesCents' => $totalSalesCents,
+            'avgTicketCents' => $avgTicketCents,
+            'topProductName' => $topProduct ? (string)$topProduct['productName'] : 'Sin ventas aún',
+            'topProductUnits' => $topProduct ? (int)$topProduct['unitsSold'] : 0,
+            'totalPointsIssued' => $totalPointsIssued,
+            'deliveredRewards' => $deliveredCount,
+            'pendingRewards' => count($pendingRedemptions),
+        ],
+        'branchStats' => $branchStats,
+        'productStats' => $productStats,
+        'dailySales' => $dailySales,
+        'recentPurchases' => $recentPurchases,
+        'clients' => $filteredClients,
+        'pendingRedemptions' => $pendingRedemptions,
+        'deliveredRedemptions' => $deliveredRedemptions,
+        'rewardOptions' => $rewardOptions,
+    ]);
+}
+
+if ($method === 'GET' && $action === 'client') {
+    require_permission('clientes.ver');
+    $code = normalize_customer_code((string)($_GET['code'] ?? ''));
+    if ($code === '') {
+        json_error(400, 'Código inválido.');
+    }
+
+    $st = $pdo->prepare(
+        'SELECT w.id AS walletId, w.account_code AS accountCode, w.current_balance AS points, w.status,
+                u.id AS userId, u.full_name AS fullName, u.phone, u.email
+         FROM wallet_accounts w
+         INNER JOIN users u ON u.id = w.user_id
+         WHERE w.account_code = ?
+         LIMIT 1'
+    );
+    $st->execute([$code]);
+    $client = $st->fetch();
+    if (!$client) {
+        json_error(404, 'Cliente no encontrado.');
+    }
+
+    $walletId = (int)$client['walletId'];
+
+    $pSt = $pdo->prepare(
+        'SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note, p.created_at, b.name AS branch_name
+         FROM purchases p
+         INNER JOIN branches b ON b.id = p.branch_id
+         WHERE p.wallet_id = ?
+         ORDER BY p.created_at DESC
+         LIMIT 50'
+    );
+    $pSt->execute([$walletId]);
+    $purchases = $pSt->fetchAll();
+
+    $rSt = $pdo->prepare(
+        'SELECT r.id, r.voucher_code, r.reward_title, r.status, r.created_at, r.delivered_at, b.name AS branch_name
+         FROM redemptions r
+         LEFT JOIN branches b ON b.id = r.branch_id
+         WHERE r.wallet_id = ?
+         ORDER BY r.created_at DESC
+         LIMIT 30'
+    );
+    $rSt->execute([$walletId]);
+    $reds = $rSt->fetchAll();
+
+    $pending = null;
+    $delivered = [];
+    foreach ($reds as $r) {
+        if ($r['status'] === 'PENDING_PICKUP' && $pending === null) {
+            $pending = $r;
+        } elseif ($r['status'] === 'COMPLETED') {
+            $delivered[] = $r;
+        }
+    }
+
+    $totalSpent = 0;
+    foreach ($purchases as $p) {
+        $totalSpent += (int)$p['amount_cents'];
+    }
+
+    json_response(200, [
+        'client' => [
+            'walletId' => $walletId,
+            'accountCode' => $client['accountCode'],
+            'points' => (int)$client['points'],
+            'status' => $client['status'],
+            'fullName' => $client['fullName'],
+            'phone' => $client['phone'] ?? '',
+            'email' => $client['email'],
+            'totalSpentCents' => $totalSpent,
+            'pendingRedemption' => $pending,
+            'deliveredRedemptions' => $delivered,
+        ],
+        'purchases' => $purchases,
+    ]);
+}
+
+if ($method === 'POST' && $action === 'import_xml') {
+    $actor = require_permission('caja.operar');
+    $body = read_json_body();
+
+    $xmlContent = (string)($body['xml'] ?? '');
+    $branchId = (int)($body['branchId'] ?? 0);
+    $customerCode = isset($body['customerCode']) && trim((string)$body['customerCode']) !== ''
+        ? trim((string)$body['customerCode'])
+        : null;
+
+    if ($branchId <= 0 || trim($xmlContent) === '') {
+        json_error(400, 'Selecciona una sucursal y un archivo XML válido del SRI.');
+    }
+
+    try {
+        $parsed = parse_sri_invoice_xml($xmlContent);
+        $result = commit_sri_invoice(
+            $pdo,
+            $parsed,
+            $branchId,
+            $actor['id'],
+            $customerCode,
+            $minPurchaseCents,
+            $pointsPerCard
+        );
+        json_response($result['replayed'] ? 200 : 201, $result);
+    } catch (InvalidArgumentException $e) {
+        json_error(400, $e->getMessage());
+    } catch (RuntimeException $e) {
+        $code = $e->getCode() >= 400 && $e->getCode() < 600 ? $e->getCode() : 422;
+        json_error($code, $e->getMessage());
+    } catch (Throwable) {
+        json_error(500, 'No se pudo procesar la factura XML del SRI.');
+    }
+}
+
+if ($method === 'POST' && $action === 'caja') {
+    $actor = require_permission('caja.operar');
+    $body = read_json_body();
+
+    $code = normalize_customer_code((string)($body['customerCode'] ?? ''));
+    $branchId = (int)($body['branchId'] ?? 0);
+    $productId = isset($body['productId']) && (int)$body['productId'] > 0 ? (int)$body['productId'] : null;
+    $productName = trim((string)($body['productName'] ?? 'Compra general'));
+    $quantity = max(1, (int)($body['quantity'] ?? 1));
+    $amountDollars = (float)($body['amountDollars'] ?? 0);
+    $idempotencyKey = trim((string)($body['idempotencyKey'] ?? ''));
+    $amountCents = (int)round($amountDollars * 100);
+
+    if ($code === '' || $branchId <= 0 || $amountCents <= 0 || strlen($idempotencyKey) < 8 || strlen($idempotencyKey) > 128) {
+        json_error(400, 'Datos de compra inválidos.');
+    }
+
+    if ($productId !== null) {
+        $prodSt = $pdo->prepare('SELECT id, name FROM products WHERE id = ? LIMIT 1');
+        $prodSt->execute([$productId]);
+        $prodRow = $prodSt->fetch();
+        if ($prodRow) {
+            $productName = (string)$prodRow['name'];
+        }
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $exSt = $pdo->prepare('SELECT * FROM purchases WHERE idempotency_key = ? LIMIT 1');
+        $exSt->execute([$idempotencyKey]);
+        $existing = $exSt->fetch();
+        if ($existing) {
+            if ((int)$existing['amount_cents'] !== $amountCents) {
+                $pdo->rollBack();
+                json_error(409, 'La clave de idempotencia ya fue usada con otro monto.');
+            }
+            $wCur = $pdo->prepare('SELECT current_balance FROM wallet_accounts WHERE id = ? LIMIT 1');
+            $wCur->execute([(int)$existing['wallet_id']]);
+            $bal = (int)$wCur->fetchColumn();
+            $pdo->commit();
+            json_response(200, ['replayed' => true, 'purchase' => $existing, 'pointsAfter' => $bal]);
+        }
+
+        $bSt = $pdo->prepare('SELECT id, name FROM branches WHERE id = ? AND is_active = 1 LIMIT 1');
+        $bSt->execute([$branchId]);
+        $branch = $bSt->fetch();
+        if (!$branch) {
+            $pdo->rollBack();
+            json_error(404, 'Sucursal no encontrada o inactiva.');
+        }
+
+        $wSt = $pdo->prepare('SELECT id, account_code, current_balance, version, status FROM wallet_accounts WHERE account_code = ? FOR UPDATE');
+        $wSt->execute([$code]);
+        $wallet = $wSt->fetch();
+        if (!$wallet) {
+            $pdo->rollBack();
+            json_error(404, "No encontramos ninguna tarjeta con código {$code}.");
+        }
+        if ($wallet['status'] !== 'ACTIVE') {
+            $pdo->rollBack();
+            json_error(409, "La tarjeta {$wallet['account_code']} está {$wallet['status']}.");
+        }
+
+        $walletId = (int)$wallet['id'];
+        $balanceBefore = (int)$wallet['current_balance'];
+        $balanceAfter = $balanceBefore;
+
+        $pChk = $pdo->prepare('SELECT id FROM redemptions WHERE wallet_id = ? AND status = "PENDING_PICKUP" LIMIT 1');
+        $pChk->execute([$walletId]);
+        $hasPending = (bool)$pChk->fetch();
+
+        $pointsAwarded = 0;
+        $note = '';
+        $ledgerEntryId = null;
+
+        if ($balanceBefore >= $pointsPerCard || $hasPending) {
+            $note = 'Tarjeta llena: canjea tu premio';
+        } elseif ($amountCents >= $minPurchaseCents) {
+            $pointsAwarded = 1;
+            $balanceAfter = $balanceBefore + 1;
+
+            $insL = $pdo->prepare(
+                'INSERT INTO ledger_entries (wallet_id, direction, entry_type, amount, balance_before, balance_after, idempotency_key, reference_type, reference_id, description, actor_user_id, metadata)
+                 VALUES (?, "CREDIT", "LOYALTY_EARN", 1, ?, ?, ?, "PURCHASE", ?, ?, ?, ?)'
+            );
+            $insL->execute([
+                $walletId,
+                $balanceBefore,
+                $balanceAfter,
+                'PURCHASE:' . $idempotencyKey,
+                $idempotencyKey,
+                sprintf('Compra %s x%d en %s ($%.2f)', $productName, $quantity, $branch['name'], $amountCents / 100),
+                $actor['id'],
+                json_encode(['branchId' => $branchId, 'amountCents' => $amountCents, 'productName' => $productName], JSON_UNESCAPED_UNICODE),
+            ]);
+            $ledgerEntryId = (int)$pdo->lastInsertId();
+
+            $pdo->prepare('UPDATE wallet_accounts SET current_balance = ?, version = version + 1 WHERE id = ? AND version = ?')
+                ->execute([$balanceAfter, $walletId, (int)$wallet['version']]);
+        } else {
+            $note = 'Menos de $' . number_format($minPurchaseCents / 100, 0);
+        }
+
+        $insP = $pdo->prepare(
+            'INSERT INTO purchases (wallet_id, branch_id, product_id, product_name, quantity, amount_cents, points_awarded, note, idempotency_key, ledger_entry_id, processed_by_user_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $insP->execute([
+            $walletId,
+            $branchId,
+            $productId,
+            mb_substr($productName, 0, 120),
+            $quantity,
+            $amountCents,
+            $pointsAwarded,
+            $note,
+            $idempotencyKey,
+            $ledgerEntryId,
+            $actor['id'],
+        ]);
+        $purchaseId = (int)$pdo->lastInsertId();
+
+        // Asiento contable automático de INGRESO por venta en Caja (101 Caja General -> 401 Ventas Avícolas)
+        $accRows = $pdo->query('SELECT id, code FROM accounting_accounts WHERE code IN ("101", "401")')->fetchAll();
+        $accMap = [];
+        foreach ($accRows as $ar) {
+            $accMap[$ar['code']] = (int)$ar['id'];
+        }
+        if (isset($accMap['101'], $accMap['401'])) {
+            $insJ = $pdo->prepare(
+                'INSERT INTO journal_entries (entry_date, entry_kind, branch_id, reference, description, amount_cents, status, created_by_user_id)
+                 VALUES (CURDATE(), "INCOME", ?, ?, ?, ?, "POSTED", ?)'
+            );
+            $jDesc = sprintf('Venta Caja #%d: %s x%d (%s)', $purchaseId, $productName, $quantity, $wallet['account_code']);
+            $insJ->execute([$branchId, 'CAJA-' . $purchaseId, mb_substr($jDesc, 0, 255), $amountCents, $actor['id']]);
+            $jId = (int)$pdo->lastInsertId();
+
+            $insJL = $pdo->prepare('INSERT INTO journal_lines (journal_entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)');
+            $insJL->execute([$jId, $accMap['101'], $amountCents, 0, 'Ingreso efectivo caja']);
+            $insJL->execute([$jId, $accMap['401'], 0, $amountCents, mb_substr($productName, 0, 160)]);
+        }
+
+        $pdo->commit();
+
+        write_audit_log(
+            $actor['id'],
+            'PURCHASE_RECORDED',
+            'WALLET_ACCOUNT',
+            (string)$walletId,
+            [
+                'purchaseId' => $purchaseId,
+                'branchId' => $branchId,
+                'productName' => $productName,
+                'quantity' => $quantity,
+                'amountCents' => $amountCents,
+                'pointsAwarded' => $pointsAwarded,
+                'balanceAfter' => $balanceAfter,
+            ],
+            'TRANSACTION',
+            sprintf('Venta #%d en %s: %s x%d ($%.2f) -> %s', $purchaseId, $branch['name'], $productName, $quantity, $amountCents / 100, $wallet['account_code']),
+            $branchId
+        );
+
+        json_response(201, [
+            'replayed' => false,
+            'purchase' => [
+                'id' => $purchaseId,
+                'pointsAwarded' => $pointsAwarded,
+                'note' => $note,
+            ],
+            'pointsAfter' => $balanceAfter,
+        ]);
+    } catch (Throwable) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        json_error(500, 'No se pudo registrar la compra.');
+    }
+}
+
+if ($method === 'POST' && $action === 'deliver') {
+    $actor = require_permission('premios.entregar');
+    $body = read_json_body();
+    $redemptionId = (int)($body['redemptionId'] ?? 0);
+    $branchId = (int)($body['branchId'] ?? 0);
+
+    if ($redemptionId <= 0 || $branchId <= 0) {
+        json_error(400, 'Datos de canje inválidos.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $bSt = $pdo->prepare('SELECT id, name FROM branches WHERE id = ? AND is_active = 1 LIMIT 1');
+        $bSt->execute([$branchId]);
+        $branch = $bSt->fetch();
+        if (!$branch) {
+            $pdo->rollBack();
+            json_error(404, 'Sucursal no encontrada.');
+        }
+
+        $rSt = $pdo->prepare('SELECT * FROM redemptions WHERE id = ? FOR UPDATE');
+        $rSt->execute([$redemptionId]);
+        $redemption = $rSt->fetch();
+        if (!$redemption) {
+            $pdo->rollBack();
+            json_error(404, 'Canje no encontrado.');
+        }
+
+        if ($redemption['status'] === 'COMPLETED') {
+            $pdo->commit();
+            json_response(200, ['replayed' => true, 'redemption' => $redemption]);
+        }
+        if ($redemption['status'] !== 'PENDING_PICKUP') {
+            $pdo->rollBack();
+            json_error(409, 'Este canje ya no está pendiente.');
+        }
+
+        $wSt = $pdo->prepare('SELECT id, current_balance, version, status FROM wallet_accounts WHERE id = ? FOR UPDATE');
+        $wSt->execute([(int)$redemption['wallet_id']]);
+        $wallet = $wSt->fetch();
+        if (!$wallet || $wallet['status'] !== 'ACTIVE') {
+            $pdo->rollBack();
+            json_error(409, 'La billetera no está activa.');
+        }
+
+        $cost = (int)$redemption['amount'];
+        $balanceBefore = (int)$wallet['current_balance'];
+        if ($balanceBefore < $cost) {
+            $pdo->rollBack();
+            json_error(409, 'Saldo insuficiente en la billetera para completar el canje.');
+        }
+
+        $balanceAfter = $balanceBefore - $cost;
+
+        $insL = $pdo->prepare(
+            'INSERT INTO ledger_entries (wallet_id, direction, entry_type, amount, balance_before, balance_after, idempotency_key, reference_type, reference_id, description, actor_user_id, metadata)
+             VALUES (?, "DEBIT", "REDEMPTION", ?, ?, ?, ?, "REDEMPTION", ?, ?, ?, ?)'
+        );
+        $insL->execute([
+            (int)$wallet['id'],
+            $cost,
+            $balanceBefore,
+            $balanceAfter,
+            'REDEEM:' . $redemptionId,
+            (string)$redemptionId,
+            sprintf('Canje entregado: %s (%s)', $redemption['reward_title'], $branch['name']),
+            $actor['id'],
+            json_encode(['branchId' => $branchId, 'voucherCode' => $redemption['voucher_code']], JSON_UNESCAPED_UNICODE),
+        ]);
+        $ledgerEntryId = (int)$pdo->lastInsertId();
+
+        $pdo->prepare('UPDATE wallet_accounts SET current_balance = ?, version = version + 1 WHERE id = ? AND version = ?')
+            ->execute([$balanceAfter, (int)$wallet['id'], (int)$wallet['version']]);
+
+        $pdo->prepare(
+            'UPDATE redemptions
+             SET status = "COMPLETED", branch_id = ?, ledger_entry_id = ?, processed_by_user_id = ?, delivered_at = UTC_TIMESTAMP(3)
+             WHERE id = ?'
+        )->execute([$branchId, $ledgerEntryId, $actor['id'], $redemptionId]);
+
+        $pdo->commit();
+
+        write_audit_log(
+            $actor['id'],
+            'REDEMPTION_DELIVERED',
+            'REDEMPTION',
+            (string)$redemptionId,
+            ['walletId' => (int)$wallet['id'], 'branchId' => $branchId, 'ledgerEntryId' => $ledgerEntryId, 'balanceAfter' => $balanceAfter],
+            'TRANSACTION',
+            "Entregó premio '{$redemption['reward_title']}' en {$branch['name']}",
+            $branchId
+        );
+
+        json_response(200, ['replayed' => false, 'ok' => true]);
+    } catch (Throwable) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        json_error(500, 'No se pudo marcar el premio como retirado.');
+    }
+}
+
+if ($method === 'PUT' && $action === 'options') {
+    $actor = require_permission('premios.configurar');
+    $body = read_json_body();
+    $options = $body['options'] ?? null;
+    if (!is_array($options) || count($options) === 0 || count($options) > 15) {
+        json_error(400, 'Ingresa al menos una opción de premio.');
+    }
+
+    $clean = [];
+    foreach ($options as $opt) {
+        $t = trim((string)$opt);
+        if ($t !== '') {
+            $clean[] = mb_substr($t, 0, 160);
+        }
+    }
+    if ($clean === []) {
+        json_error(400, 'Ingresa al menos una opción válida.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->exec('UPDATE reward_options SET is_active = 0 WHERE is_active = 1');
+        $ins = $pdo->prepare('INSERT INTO reward_options (title, points_required, is_active, sort_order) VALUES (?, ?, 1, ?)');
+        foreach ($clean as $idx => $title) {
+            $ins->execute([$title, $pointsPerCard, $idx + 1]);
+        }
+        $pdo->commit();
+
+        write_audit_log($actor['id'], 'REWARD_OPTIONS_UPDATED', 'REWARD_OPTIONS', 'CATALOG', ['options' => $clean], 'ADMIN', 'Actualizó opciones de premios');
+        json_response(200, ['ok' => true]);
+    } catch (Throwable) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        json_error(500, 'No se pudieron guardar las opciones.');
+    }
+}
+
+/* ---------- ROLES DINÁMICOS, USUARIOS INTERNOS E IPs AUTORIZADAS ---------- */
+if ($action === 'roles') {
+    if ($method === 'GET') {
+        require_permission('roles.gestionar');
+        $roles = $pdo->query('SELECT id, code, name, description, permissions, is_system, created_at FROM roles ORDER BY is_system DESC, id ASC')->fetchAll();
+        foreach ($roles as &$r) {
+            $r['permissions'] = json_decode((string)$r['permissions'], true) ?: [];
+        }
+        unset($r);
+
+        $staff = $pdo->query(
+            'SELECT u.id, u.email, u.full_name, u.phone, u.role, u.branch_id, u.is_active, b.name AS branch_name
+             FROM users u
+             LEFT JOIN branches b ON b.id = u.branch_id
+             WHERE u.role <> "CUSTOMER"
+             ORDER BY u.id ASC'
+        )->fetchAll();
+
+        $branches = $pdo->query('SELECT id, name, allowed_ips FROM branches WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
+
+        json_response(200, ['roles' => $roles, 'staff' => $staff, 'branches' => $branches]);
+    }
+
+    if ($method === 'POST') {
+        $actor = require_permission('roles.gestionar');
+        $body = read_json_body();
+        $code = strtoupper(preg_replace('/[^A-Za-z0-9_]/', '_', trim((string)($body['code'] ?? ''))) ?? '');
+        $name = trim((string)($body['name'] ?? ''));
+        $description = trim((string)($body['description'] ?? ''));
+        $permissions = $body['permissions'] ?? [];
+
+        if (strlen($code) < 2 || strlen($code) > 48 || mb_strlen($name) < 2) {
+            json_error(400, 'Código y nombre del rol son obligatorios.');
+        }
+        if (!is_array($permissions) || count($permissions) === 0) {
+            json_error(400, 'Selecciona al menos un permiso para el rol.');
+        }
+
+        $chk = $pdo->prepare('SELECT id FROM roles WHERE code = ? LIMIT 1');
+        $chk->execute([$code]);
+        if ($chk->fetch()) {
+            json_error(409, 'Ya existe un rol con ese código.');
+        }
+
+        $cleanPerms = array_values(array_unique(array_map('strval', $permissions)));
+        $ins = $pdo->prepare('INSERT INTO roles (code, name, description, permissions, is_system) VALUES (?, ?, ?, ?, 0)');
+        $ins->execute([$code, mb_substr($name, 0, 100), mb_substr($description, 0, 255), json_encode($cleanPerms)]);
+
+        write_audit_log($actor['id'], 'ROLE_CREATED', 'ROLE', $code, ['permissions' => $cleanPerms], 'ADMIN', "Creó rol {$name} ({$code})");
+        json_response(201, ['ok' => true, 'code' => $code]);
+    }
+
+    if ($method === 'PUT') {
+        $actor = require_permission('roles.gestionar');
+        $body = read_json_body();
+        $code = strtoupper(trim((string)($body['code'] ?? '')));
+        $permissions = $body['permissions'] ?? [];
+        if ($code === 'ADMIN') {
+            json_error(400, 'El rol ADMIN conserva todos los permisos.');
+        }
+        if (!is_array($permissions) || count($permissions) === 0) {
+            json_error(400, 'Selecciona al menos un permiso.');
+        }
+
+        $cleanPerms = array_values(array_unique(array_map('strval', $permissions)));
+        $pdo->prepare('UPDATE roles SET permissions = ? WHERE code = ?')->execute([json_encode($cleanPerms), $code]);
+        write_audit_log($actor['id'], 'ROLE_UPDATED', 'ROLE', $code, ['permissions' => $cleanPerms], 'ADMIN', "Actualizó permisos del rol {$code}");
+        json_response(200, ['ok' => true]);
+    }
+}
+
+if ($action === 'staff_user' && $method === 'POST') {
+    $actor = require_permission('usuarios.gestionar');
+    $body = read_json_body();
+    $fullName = trim((string)($body['fullName'] ?? ''));
+    $email = strtolower(trim((string)($body['email'] ?? '')));
+    $phone = trim((string)($body['phone'] ?? ''));
+    $roleCode = strtoupper(trim((string)($body['role'] ?? '')));
+    $branchId = isset($body['branchId']) && (int)$body['branchId'] > 0 ? (int)$body['branchId'] : null;
+    $password = (string)($body['password'] ?? '');
+
+    if (mb_strlen($fullName) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 6 || $roleCode === '' || $roleCode === 'CUSTOMER') {
+        json_error(400, 'Datos inválidos para usuario interno.');
+    }
+
+    $rChk = $pdo->prepare('SELECT code FROM roles WHERE code = ? LIMIT 1');
+    $rChk->execute([$roleCode]);
+    if (!$rChk->fetch()) {
+        json_error(404, 'El rol seleccionado no existe.');
+    }
+
+    $uChk = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+    $uChk->execute([$email]);
+    if ($uChk->fetch()) {
+        json_error(409, 'Ese correo ya existe.');
+    }
+
+    $hash = password_hash($password, PASSWORD_DEFAULT);
+    $ins = $pdo->prepare('INSERT INTO users (email, full_name, phone, password_hash, role, branch_id) VALUES (?, ?, ?, ?, ?, ?)');
+    $ins->execute([$email, $fullName, $phone ?: null, $hash, $roleCode, $branchId]);
+    $newId = (int)$pdo->lastInsertId();
+
+    write_audit_log($actor['id'], 'STAFF_USER_CREATED', 'USER', (string)$newId, ['email' => $email, 'role' => $roleCode, 'branchId' => $branchId], 'ADMIN', "Creó usuario {$email} con rol {$roleCode}");
+    json_response(201, ['ok' => true, 'id' => $newId]);
+}
+
+if ($action === 'staff_role' && $method === 'PUT') {
+    $actor = require_permission('usuarios.gestionar');
+    $body = read_json_body();
+    $userId = (int)($body['userId'] ?? 0);
+    $roleCode = strtoupper(trim((string)($body['role'] ?? '')));
+    if ($userId <= 0 || $roleCode === '' || $userId === $actor['id']) {
+        json_error(400, 'Operación inválida sobre usuario.');
+    }
+    $pdo->prepare('UPDATE users SET role = ? WHERE id = ?')->execute([$roleCode, $userId]);
+    write_audit_log($actor['id'], 'USER_ROLE_CHANGED', 'USER', (string)$userId, ['newRole' => $roleCode], 'SECURITY', "Cambió rol de usuario #{$userId} a {$roleCode}");
+    json_response(200, ['ok' => true]);
+}
+
+if ($action === 'branch_ips' && $method === 'PUT') {
+    $actor = require_permission('roles.gestionar');
+    $body = read_json_body();
+    $branchId = (int)($body['branchId'] ?? 0);
+    $allowedIps = trim((string)($body['allowedIps'] ?? ''));
+    if ($branchId <= 0 || $allowedIps === '') {
+        json_error(400, 'Sucursal e IPs autorizadas requeridas.');
+    }
+    $pdo->prepare('UPDATE branches SET allowed_ips = ? WHERE id = ?')->execute([substr($allowedIps, 0, 255), $branchId]);
+    write_audit_log($actor['id'], 'BRANCH_IPS_UPDATED', 'BRANCH', (string)$branchId, ['allowedIps' => $allowedIps], 'SECURITY', "Actualizó IPs autorizadas de sucursal #{$branchId}", $branchId);
+    json_response(200, ['ok' => true]);
+}
+
+/* ---------- TRACKER DE CLICS UI & AUDITORÍA FORENSE ---------- */
+if ($method === 'POST' && $action === 'track') {
+    $user = current_user();
+    if ($user === null) {
+        json_response(200, ['ok' => true]);
+    }
+    $body = read_json_body();
+    $target = trim((string)($body['target'] ?? ''));
+    $label = trim((string)($body['label'] ?? ''));
+    $branchId = isset($body['branchId']) && (int)$body['branchId'] > 0 ? (int)$body['branchId'] : $user['branchId'];
+
+    if ($target !== '') {
+        write_audit_log(
+            $user['id'],
+            'UI_CLICK',
+            'UI',
+            substr($target, 0, 64),
+            ['label' => mb_substr($label, 0, 100)],
+            'CLICK',
+            mb_substr("Clic en: {$label}", 0, 255),
+            $branchId
+        );
+    }
+    json_response(200, ['ok' => true]);
+}
+
+if ($method === 'GET' && $action === 'audit') {
+    require_permission('auditoria.ver');
+
+    $userFilter = trim((string)($_GET['user'] ?? ''));
+    $category = strtoupper(trim((string)($_GET['category'] ?? 'ALL')));
+    $onlySuspicious = ($_GET['onlySuspicious'] ?? '0') === '1';
+
+    $runs = $pdo->query(
+        'SELECT r.id, r.total_wallets_checked, r.mismatched_wallets, r.total_discrepancy_amount,
+                r.status, r.created_at, u.full_name AS executed_by_name
+         FROM reconciliation_runs r
+         INNER JOIN users u ON u.id = r.executed_by_user_id
+         ORDER BY r.created_at DESC
+         LIMIT 15'
+    )->fetchAll();
+
+    $sql = 'SELECT a.id, a.event_category, a.action, a.target_type, a.target_id,
+                   a.ip_address, a.ip_authorized, a.details_text, a.created_at,
+                   u.email AS actor_email, u.full_name AS actor_name, u.role AS actor_role,
+                   b.name AS branch_name
+            FROM audit_logs a
+            LEFT JOIN users u ON u.id = a.actor_user_id
+            LEFT JOIN branches b ON b.id = a.branch_id
+            WHERE 1=1';
+    $params = [];
+
+    if ($userFilter !== '') {
+        $sql .= ' AND (LOWER(COALESCE(u.email, "")) LIKE ? OR LOWER(COALESCE(u.full_name, "")) LIKE ?)';
+        $like = '%' . strtolower($userFilter) . '%';
+        $params[] = $like;
+        $params[] = $like;
+    }
+    if ($category !== 'ALL' && in_array($category, ['CLICK', 'AUTH', 'TRANSACTION', 'ACCOUNTING', 'SECURITY', 'ADMIN', 'SYSTEM'], true)) {
+        $sql .= ' AND a.event_category = ?';
+        $params[] = $category;
+    }
+    if ($onlySuspicious) {
+        $sql .= ' AND a.ip_authorized = 0';
+    }
+
+    $sql .= ' ORDER BY a.created_at DESC, a.id DESC LIMIT 120';
+    $st = $pdo->prepare($sql);
+    $st->execute($params);
+    $logs = $st->fetchAll();
+
+    json_response(200, ['runs' => $runs, 'auditLogs' => $logs, 'currentIp' => client_ip()]);
+}
+
+if ($method === 'POST' && $action === 'reconcile') {
+    $actor = require_permission('reconciliar.ejecutar');
+
+    $balanceRows = $pdo->query(
+        'SELECT w.id AS walletId, w.account_code AS accountCode, w.current_balance AS cachedBalance,
+                COALESCE(SUM(CASE WHEN l.direction = "CREDIT" THEN l.amount WHEN l.direction = "DEBIT" THEN -l.amount ELSE 0 END), 0) AS computedBalance
+         FROM wallet_accounts w
+         LEFT JOIN ledger_entries l ON l.wallet_id = w.id
+         GROUP BY w.id, w.account_code, w.current_balance'
+    )->fetchAll();
+
+    $chainRows = $pdo->query(
+        'WITH ordered_entries AS (
+            SELECT id, wallet_id, balance_before, balance_after,
+                   LAG(balance_after) OVER (PARTITION BY wallet_id ORDER BY id ASC) AS prev_balance_after
+            FROM ledger_entries
+         )
+         SELECT id, wallet_id, prev_balance_after, balance_before, balance_after
+         FROM ordered_entries
+         WHERE (prev_balance_after IS NOT NULL AND prev_balance_after <> balance_before)
+            OR balance_before < 0 OR balance_after < 0'
+    )->fetchAll();
+
+    $mismatches = [];
+    $totalDiscrepancy = 0;
+    foreach ($balanceRows as $row) {
+        $cached = (int)$row['cachedBalance'];
+        $computed = (int)$row['computedBalance'];
+        $diff = $cached - $computed;
+        if ($diff !== 0 || $cached < 0) {
+            $mismatches[] = [
+                'walletId' => (int)$row['walletId'],
+                'accountCode' => $row['accountCode'],
+                'cachedBalance' => $cached,
+                'computedBalance' => $computed,
+                'discrepancy' => $diff,
+            ];
+            $totalDiscrepancy += abs($diff);
+        }
+    }
+
+    $status = ($mismatches === [] && $chainRows === []) ? 'MATCHED' : 'DISCREPANCY_FOUND';
+
+    $ins = $pdo->prepare(
+        'INSERT INTO reconciliation_runs (executed_by_user_id, total_wallets_checked, mismatched_wallets, total_discrepancy_amount, status, details)
+         VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    $ins->execute([
+        $actor['id'],
+        count($balanceRows),
+        count($mismatches),
+        $totalDiscrepancy,
+        $status,
+        json_encode(['mismatches' => $mismatches, 'chainBreaksCount' => count($chainRows)], JSON_UNESCAPED_UNICODE),
+    ]);
+    $runId = (int)$pdo->lastInsertId();
+
+    write_audit_log(
+        $actor['id'],
+        'RECONCILIATION_RUN',
+        'RECONCILIATION',
+        (string)$runId,
+        ['totalWalletsChecked' => count($balanceRows), 'mismatchedWallets' => count($mismatches), 'status' => $status],
+        'ADMIN',
+        "Ejecutó conciliación de billetera: {$status}"
+    );
+
+    json_response(201, [
+        'result' => [
+            'id' => $runId,
+            'totalWalletsChecked' => count($balanceRows),
+            'mismatchedWallets' => count($mismatches),
+            'status' => $status,
+        ],
+    ]);
+}
+
+json_error(404, 'Acción no encontrada.');

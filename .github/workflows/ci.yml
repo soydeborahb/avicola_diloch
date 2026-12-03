@@ -1,0 +1,25 @@
+name: Hygiene Check
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify no secret config files are committed
+        run: |
+          if [ -f "public_html/api/config.php" ] || [ -f ".env" ]; then
+            echo "ERROR: Secret config file committed to Git!"
+            exit 1
+          fi
+
+      - name: PHP syntax lint
+        run: |
+          find public_html/api database -name "*.php" -print0 | xargs -0 -n1 php -l

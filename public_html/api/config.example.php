@@ -1,0 +1,27 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Copia este archivo a `config.php` en la misma carpeta (`public_html/api/config.php`)
+ * y coloca tus credenciales reales de MySQL (local o Hostinger hPanel).
+ * NUNCA subas `config.php` con claves reales a GitHub.
+ */
+return [
+    'app_env' => 'production', // 'development' en local, 'production' en Hostinger
+    'app_url' => 'https://tudominio.com',
+
+    'db_host' => 'localhost',
+    'db_port' => 3306,
+    'db_name' => 'u123456789_avicola_wallet',
+    'db_user' => 'u123456789_wallet_user',
+    'db_pass' => 'CAMBIA_ESTA_CLAVE_SEGURA',
+
+    // Clave secreta para sincronización automática de XML SRI desde la PC de caja
+    // (cámbiala por una cadena aleatoria larga antes de usar tools/watch-sri-xml.ps1)
+    'sri_webhook_key' => 'CAMBIAR_POR_CLAVE_ALEATORIA_PARA_SINCRONIZADOR_SRI',
+
+    // Reglas de la tarjeta de fidelización
+    'min_purchase_for_point_cents' => 1000, // $10.00
+    'points_per_card' => 10,
+    'session_ttl_hours' => 168, // 7 días
+];

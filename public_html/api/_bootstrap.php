@@ -1,0 +1,338 @@
+<?php
+declare(strict_types=1);
+
+if (basename((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === '_bootstrap.php') {
+    http_response_code(403);
+    exit('Acceso denegado.');
+}
+
+const SESSION_COOKIE_NAME = 'diloch_session';
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const LOCKOUT_MINUTES = 15;
+
+function load_config(): array
+{
+    static $cfg = null;
+    if ($cfg !== null) {
+        return $cfg;
+    }
+
+    $configPath = __DIR__ . '/config.php';
+    if (!is_file($configPath)) {
+        if (PHP_SAPI === 'cli') {
+            $configPath = __DIR__ . '/config.example.php';
+        } else {
+            json_error(500, 'Falta configurar api/config.php en el servidor.');
+        }
+    }
+
+    /** @var array<string, mixed> $loaded */
+    $loaded = require $configPath;
+    $cfg = $loaded;
+    return $cfg;
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+
+    $cfg = load_config();
+    $dsn = sprintf(
+        'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
+        (string)($cfg['db_host'] ?? 'localhost'),
+        (int)($cfg['db_port'] ?? 3306),
+        (string)($cfg['db_name'] ?? '')
+    );
+
+    $pdo = new PDO($dsn, (string)($cfg['db_user'] ?? ''), (string)($cfg['db_pass'] ?? ''), [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+
+    return $pdo;
+}
+
+function json_response(int $status, array $payload): never
+{
+    if (!headers_sent()) {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+    }
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function json_error(int $status, string $message): never
+{
+    json_response($status, ['error' => $message]);
+}
+
+function read_json_body(): array
+{
+    $raw = file_get_contents('php://input');
+    if ($raw === false || trim($raw) === '') {
+        return [];
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded)) {
+        json_error(400, 'JSON inválido.');
+    }
+    return $decoded;
+}
+
+function client_ip(): ?string
+{
+    $forwarded = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? null;
+    if (is_string($forwarded) && $forwarded !== '') {
+        $parts = explode(',', $forwarded);
+        return substr(trim($parts[0]), 0, 45);
+    }
+    $remote = $_SERVER['REMOTE_ADDR'] ?? null;
+    return is_string($remote) ? substr($remote, 0, 45) : null;
+}
+
+function client_user_agent(): ?string
+{
+    $ua = $_SERVER['HTTP_USER_AGENT'] ?? null;
+    return is_string($ua) ? substr($ua, 0, 255) : null;
+}
+
+function is_https_request(): bool
+{
+    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+        return true;
+    }
+    return (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+}
+
+function verify_same_origin(): void
+{
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
+        return;
+    }
+
+    $contentType = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
+    if (strpos($contentType, 'application/json') === false) {
+        json_error(415, 'Content-Type debe ser application/json.');
+    }
+
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+    $host = $_SERVER['HTTP_HOST'] ?? '';
+    if ($origin !== '' && $host !== '') {
+        $originHost = parse_url($origin, PHP_URL_HOST);
+        $originPort = parse_url($origin, PHP_URL_PORT);
+        $expected = $originPort ? ($originHost . ':' . $originPort) : $originHost;
+        if (strcasecmp((string)$expected, (string)$host) !== 0) {
+            json_error(403, 'Origen no autorizado.');
+        }
+    }
+}
+
+function check_ip_authorized(?int $branchId, ?string $ip): bool
+{
+    if ($ip === null || $ip === '') {
+        return false;
+    }
+    if ($branchId !== null && $branchId > 0) {
+        $st = db()->prepare('SELECT allowed_ips FROM branches WHERE id = ? LIMIT 1');
+        $st->execute([$branchId]);
+        $row = $st->fetch();
+        if (!$row) {
+            return false;
+        }
+        $list = array_filter(array_map('trim', explode(',', (string)$row['allowed_ips'])));
+        return $list === [] || in_array($ip, $list, true);
+    }
+
+    // Si no se especifica sucursal, basta con que coincida con la IP autorizada de alguna sucursal activa
+    $rows = db()->query('SELECT allowed_ips FROM branches WHERE is_active = 1')->fetchAll();
+    foreach ($rows as $row) {
+        $list = array_filter(array_map('trim', explode(',', (string)$row['allowed_ips'])));
+        if (in_array($ip, $list, true)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function write_audit_log(
+    ?int $actorUserId,
+    string $action,
+    string $targetType,
+    string $targetId,
+    ?array $metadata = null,
+    string $category = 'SYSTEM',
+    string $detailsText = '',
+    ?int $branchId = null
+): void {
+    $ip = client_ip();
+    $ipAuthorized = check_ip_authorized($branchId, $ip) ? 1 : 0;
+
+    $st = db()->prepare(
+        'INSERT INTO audit_logs (actor_user_id, event_category, action, target_type, target_id, branch_id, ip_address, ip_authorized, user_agent, details_text, metadata)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    $st->execute([
+        $actorUserId,
+        substr($category, 0, 32),
+        substr($action, 0, 80),
+        substr($targetType, 0, 48),
+        substr($targetId, 0, 64),
+        $branchId,
+        $ip,
+        $ipAuthorized,
+        client_user_agent(),
+        mb_substr($detailsText, 0, 255),
+        $metadata !== null ? json_encode($metadata, JSON_UNESCAPED_UNICODE) : null,
+    ]);
+}
+
+function create_session_cookie(int $userId): void
+{
+    $cfg = load_config();
+    $ttlHours = max(1, (int)($cfg['session_ttl_hours'] ?? 168));
+    $rawToken = bin2hex(random_bytes(32));
+    $tokenHash = hash('sha256', $rawToken);
+    $expiresTs = time() + ($ttlHours * 3600);
+    $expiresSql = gmdate('Y-m-d H:i:s', $expiresTs);
+
+    $st = db()->prepare(
+        'INSERT INTO user_sessions (user_id, token_hash, ip_address, user_agent, expires_at)
+         VALUES (?, ?, ?, ?, ?)'
+    );
+    $st->execute([$userId, $tokenHash, client_ip(), client_user_agent(), $expiresSql]);
+
+    setcookie(SESSION_COOKIE_NAME, $rawToken, [
+        'expires' => $expiresTs,
+        'path' => '/',
+        'secure' => is_https_request(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+
+function clear_session_cookie(): void
+{
+    setcookie(SESSION_COOKIE_NAME, '', [
+        'expires' => time() - 3600,
+        'path' => '/',
+        'secure' => is_https_request(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+
+function resolve_role_permissions(string $roleCode): array
+{
+    $st = db()->prepare('SELECT permissions FROM roles WHERE code = ? LIMIT 1');
+    $st->execute([$roleCode]);
+    $row = $st->fetch();
+    if ($row && is_string($row['permissions'])) {
+        $decoded = json_decode($row['permissions'], true);
+        if (is_array($decoded)) {
+            return array_values(array_map('strval', $decoded));
+        }
+    }
+    if ($roleCode === 'ADMIN') {
+        return ['resumen.ver', 'caja.operar', 'clientes.ver', 'premios.entregar', 'premios.configurar', 'contabilidad.ver', 'contabilidad.registrar', 'auditoria.ver', 'roles.gestionar', 'usuarios.gestionar', 'reconciliar.ejecutar'];
+    }
+    return [];
+}
+
+function current_user(): ?array
+{
+    $rawToken = $_COOKIE[SESSION_COOKIE_NAME] ?? '';
+    if (!is_string($rawToken) || strlen($rawToken) < 32) {
+        return null;
+    }
+
+    $tokenHash = hash('sha256', $rawToken);
+    $st = db()->prepare(
+        'SELECT u.id, u.email, u.full_name, u.phone, u.tax_id, u.role, u.branch_id, u.is_active,
+                u.notify_points, u.notify_promos, s.id AS session_id
+         FROM user_sessions s
+         INNER JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ?
+           AND s.revoked_at IS NULL
+           AND s.expires_at > UTC_TIMESTAMP(3)
+         LIMIT 1'
+    );
+    $st->execute([$tokenHash]);
+    $row = $st->fetch();
+
+    if (!$row || !(int)$row['is_active']) {
+        return null;
+    }
+
+    $role = (string)$row['role'];
+    return [
+        'id' => (int)$row['id'],
+        'email' => (string)$row['email'],
+        'fullName' => (string)$row['full_name'],
+        'phone' => $row['phone'] !== null ? (string)$row['phone'] : '',
+        'taxId' => $row['tax_id'] !== null ? (string)$row['tax_id'] : '',
+        'role' => $role,
+        'branchId' => $row['branch_id'] !== null ? (int)$row['branch_id'] : null,
+        'permissions' => resolve_role_permissions($role),
+        'notifyPoints' => (bool)$row['notify_points'],
+        'notifyPromos' => (bool)$row['notify_promos'],
+        'sessionId' => (int)$row['session_id'],
+    ];
+}
+
+function require_permission(string $permission): array
+{
+    $user = current_user();
+    if ($user === null) {
+        json_error(401, 'No autenticado. Inicia sesión primero.');
+    }
+    if ($user['role'] === 'ADMIN' || in_array($permission, $user['permissions'], true)) {
+        return $user;
+    }
+    write_audit_log(
+        $user['id'],
+        'RBAC_FORBIDDEN',
+        'PERMISSION',
+        $permission,
+        ['role' => $user['role'], 'uri' => (string)($_SERVER['REQUEST_URI'] ?? '')],
+        'SECURITY',
+        "Intento sin permiso: {$permission}"
+    );
+    json_error(403, 'No tienes permisos para realizar esta acción.');
+}
+
+function require_role(array $allowedRoles): array
+{
+    $user = current_user();
+    if ($user === null) {
+        json_error(401, 'No autenticado. Inicia sesión primero.');
+    }
+    if (!in_array($user['role'], $allowedRoles, true)) {
+        write_audit_log(
+            $user['id'],
+            'RBAC_FORBIDDEN',
+            'API_ENDPOINT',
+            (string)($_SERVER['REQUEST_URI'] ?? ''),
+            ['required' => $allowedRoles, 'actual' => $user['role']],
+            'SECURITY',
+            "Acceso denegado a rol {$user['role']}"
+        );
+        json_error(403, 'No tienes permisos para realizar esta acción.');
+    }
+    return $user;
+}
+
+function normalize_customer_code(string $raw): string
+{
+    $clean = strtoupper(trim($raw));
+    if (str_starts_with($clean, 'DILOCH-')) {
+        $clean = substr($clean, 7);
+    }
+    return $clean;
+}
