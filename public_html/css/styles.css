@@ -353,9 +353,31 @@ summary { font-weight: 800; cursor: pointer; }
 .subpane { display: none; }
 .subpane.on { display: block; }
 
-.filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-bottom: 16px; }
-.filters > div { min-width: 170px; flex: 1 1 180px; max-width: 260px; }
-.filters label { margin: 0 0 4px; font-size: .88rem; }
+.filters {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-bottom: 18px;
+}
+.filters > div:not(.filter-actions) { min-width: 190px; flex: 1 1 200px; max-width: 280px; }
+.filters label { margin: 0 0 6px; font-size: .88rem; }
+.filters input:not([type="checkbox"]), .filters select { min-height: 46px; }
+.filter-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+.filter-actions .btn {
+  white-space: nowrap;
+  min-height: 46px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 
 .badge {
   display: inline-block;
@@ -423,6 +445,8 @@ summary { font-weight: 800; cursor: pointer; }
   .side select#curB { width: auto; min-width: 135px; flex: none; margin: 0 !important; padding: .45em .7em; }
   .side a { white-space: nowrap; flex: none; }
   .side .out { margin-top: 0; }
+  .filters > div:not(.filter-actions) { flex: 1 1 100%; max-width: none; }
+  .filter-actions { justify-content: flex-start; width: 100%; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
