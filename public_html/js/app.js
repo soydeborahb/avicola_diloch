@@ -358,7 +358,12 @@
   }
 
   function normalizeCode(raw) {
-    return String(raw || "").trim().toUpperCase().replace(/^DILOCH-/, "");
+    var s = String(raw || "").trim();
+    var m = s.match(/[?&]cliente=([^&#]+)/i);
+    if (m) {
+      try { s = decodeURIComponent(m[1]); } catch (e) { s = m[1]; }
+    }
+    return s.trim().toUpperCase().replace(/^DILOCH-/, "");
   }
 
   function getRolePerms(db, roleCode) {
@@ -1293,7 +1298,8 @@
       if (w) {
         $("#myCodeLabel").textContent = w.qrPayload;
         if (state.qrRenderedFor !== w.qrPayload) {
-          renderQr("qr", w.qrPayload, 180);
+          var qrUrl = location.href.split("#")[0].split("?")[0] + "?cliente=" + encodeURIComponent(w.qrPayload) + "#caja";
+          renderQr("qr", qrUrl, 180);
           state.qrRenderedFor = w.qrPayload;
         }
       }
@@ -1650,10 +1656,52 @@
     }
   }
 
+  function capturePendingCliente() {
+    var params = new URLSearchParams(location.search);
+    var c = params.get("cliente");
+    if (!c && location.hash.indexOf("cliente=") > -1) {
+      var m = location.hash.match(/[?&]cliente=([^&#]+)/i);
+      if (m) {
+        try { c = decodeURIComponent(m[1]); } catch (e) { c = m[1]; }
+      }
+    }
+    if (c) {
+      var codeOnly = normalizeCode(c);
+      if (codeOnly) {
+        var fullCode = "DILOCH-" + codeOnly;
+        try { sessionStorage.setItem("diloch_pending_cliente", fullCode); } catch (e) {}
+        if (window.history && history.replaceState) {
+          var cleanHash = location.hash.split("?")[0] || "#caja";
+          history.replaceState(null, "", location.pathname + cleanHash);
+        }
+        return fullCode;
+      }
+    }
+    try { return sessionStorage.getItem("diloch_pending_cliente") || ""; } catch (e) { return ""; }
+  }
+
+  function applyPendingClienteToCaja() {
+    var pending = "";
+    try { pending = sessionStorage.getItem("diloch_pending_cliente") || ""; } catch (e) {}
+    if (!pending) return;
+    try { sessionStorage.removeItem("diloch_pending_cliente"); } catch (e) {}
+    if ($("#k1")) $("#k1").value = pending;
+    if ($("#km1")) $("#km1").value = pending;
+    if ($("#cfound")) {
+      api("api/admin.php?action=client&code=" + encodeURIComponent(pending)).then(function (d) {
+        $("#cfound").textContent = "Cliente: " + d.client.fullName + " · " + d.client.points + "/10 puntos";
+        toast("QR leído: " + d.client.fullName + " (" + pending + ")");
+      }).catch(function () {
+        $("#cfound").textContent = "No encontramos ese código";
+      });
+    }
+  }
+
   /* ---------- ROUTER ---------- */
   function route() {
+    capturePendingCliente();
     syncPublicNavs();
-    var h = (location.hash || "#inicio").slice(1);
+    var h = (location.hash || "#inicio").slice(1).split("?")[0];
     if (h === "salir") {
       api("api/auth.php?action=logout", { method: "POST", body: "{}" }).finally(function () {
         state.user = null;
@@ -1684,6 +1732,7 @@
     if ($("#demoHint")) $("#demoHint").style.display = state.demoMode ? "block" : "none";
 
     if (isP) {
+      try { sessionStorage.removeItem("diloch_pending_cliente"); } catch (ex) {}
       $$("#v-panel .pane").forEach(function (p) { p.classList.toggle("on", p.id === "p-" + h); });
       $$("#v-panel .side a[data-p]").forEach(function (a) { a.classList.toggle("on", a.dataset.p === h); });
       fillCustomerPanel();
@@ -1691,6 +1740,7 @@
       $$("#v-admin .pane").forEach(function (p) { p.classList.toggle("on", p.id === "a-" + h); });
       $$("#v-admin .side a[data-a]").forEach(function (a) { a.classList.toggle("on", a.dataset.a === h); });
       renderAdminPanel(h);
+      if (h === "caja") applyPendingClienteToCaja();
       renderRegQRs();
     } else if (h === "inicio") {
       renderRegQRs();
@@ -1975,7 +2025,13 @@
       }).then(function (d) {
         state.user = d.user;
         e.target.reset();
-        location.hash = d.user.role === "CUSTOMER" ? "panel" : "admin";
+        var pendingCl = "";
+        try { pendingCl = sessionStorage.getItem("diloch_pending_cliente") || ""; } catch (ex) {}
+        if (d.user.role === "CUSTOMER") {
+          location.hash = "panel";
+        } else {
+          location.hash = pendingCl ? "caja" : "admin";
+        }
       }).catch(function (err) {
         $("#loginErr").textContent = err.message;
         $("#loginErr").classList.add("on");

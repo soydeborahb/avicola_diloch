@@ -378,7 +378,17 @@ function require_role(array $allowedRoles): array
 
 function normalize_customer_code(string $raw): string
 {
-    $clean = strtoupper(trim($raw));
+    $clean = trim($raw);
+    if (stripos($clean, 'cliente=') !== false) {
+        $query = parse_url($clean, PHP_URL_QUERY);
+        if (is_string($query)) {
+            parse_str($query, $qs);
+            if (!empty($qs['cliente'])) {
+                $clean = (string)$qs['cliente'];
+            }
+        }
+    }
+    $clean = strtoupper(trim($clean));
     if (str_starts_with($clean, 'DILOCH-')) {
         $clean = substr($clean, 7);
     }
