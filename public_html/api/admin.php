@@ -16,9 +16,21 @@ $pointsPerCard = (int)($cfg['points_per_card'] ?? 10);
 if ($method === 'GET' && $action === 'overview') {
     require_permission('resumen.ver');
     $q = strtolower(trim((string)($_GET['q'] ?? '')));
+    $schemaWarnings = [];
 
-    $branches = $pdo->query('SELECT id, code, name, address, schedule, maps_url, allowed_ips FROM branches WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
-    $products = $pdo->query('SELECT id, sku, name, unit_price_cents FROM products WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
+    try {
+        $branches = $pdo->query('SELECT id, code, name, address, schedule, maps_url, allowed_ips FROM branches WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
+    } catch (Throwable) {
+        $schemaWarnings[] = 'Faltan columnas nuevas en la tabla branches (maps_url / allowed_ips).';
+        $branches = $pdo->query('SELECT id, code, name, address, schedule, "" AS maps_url, "" AS allowed_ips FROM branches WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
+    }
+
+    try {
+        $products = $pdo->query('SELECT id, sku, name, unit_price_cents FROM products WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
+    } catch (Throwable) {
+        $schemaWarnings[] = 'Falta la tabla products.';
+        $products = [];
+    }
 
     $branchStats = $pdo->query(
         'SELECT b.id AS branchId, b.name AS branchName,
@@ -32,28 +44,44 @@ if ($method === 'GET' && $action === 'overview') {
          ORDER BY b.id ASC'
     )->fetchAll();
 
-    $productStats = $pdo->query(
-        'SELECT product_name AS productName,
-                ROUND(COALESCE(SUM(quantity), 0), 2) AS unitsSold,
-                COUNT(DISTINCT purchase_id) AS orderCount,
-                COALESCE(SUM(total_cents), 0) AS totalAmountCents
-         FROM purchase_items
-         GROUP BY product_name
-         ORDER BY unitsSold DESC, totalAmountCents DESC
-         LIMIT 8'
-    )->fetchAll();
-
-    if ($productStats === []) {
+    $productStats = [];
+    try {
         $productStats = $pdo->query(
-            'SELECT p.product_name AS productName,
-                    COALESCE(SUM(p.quantity), 0) AS unitsSold,
-                    COUNT(p.id) AS orderCount,
-                    COALESCE(SUM(p.amount_cents), 0) AS totalAmountCents
-             FROM purchases p
-             GROUP BY p.product_name
+            'SELECT product_name AS productName,
+                    ROUND(COALESCE(SUM(quantity), 0), 2) AS unitsSold,
+                    COUNT(DISTINCT purchase_id) AS orderCount,
+                    COALESCE(SUM(total_cents), 0) AS totalAmountCents
+             FROM purchase_items
+             GROUP BY product_name
              ORDER BY unitsSold DESC, totalAmountCents DESC
              LIMIT 8'
         )->fetchAll();
+    } catch (Throwable) {
+        $schemaWarnings[] = 'Falta la tabla purchase_items (detalle de facturas SRI).';
+    }
+
+    if ($productStats === []) {
+        try {
+            $productStats = $pdo->query(
+                'SELECT p.product_name AS productName,
+                        COALESCE(SUM(p.quantity), 0) AS unitsSold,
+                        COUNT(p.id) AS orderCount,
+                        COALESCE(SUM(p.amount_cents), 0) AS totalAmountCents
+                 FROM purchases p
+                 GROUP BY p.product_name
+                 ORDER BY unitsSold DESC, totalAmountCents DESC
+                 LIMIT 8'
+            )->fetchAll();
+        } catch (Throwable) {
+            $productStats = $pdo->query(
+                'SELECT "Compra general" AS productName,
+                        COUNT(p.id) AS unitsSold,
+                        COUNT(p.id) AS orderCount,
+                        COALESCE(SUM(p.amount_cents), 0) AS totalAmountCents
+                 FROM purchases p
+                 HAVING COUNT(p.id) > 0'
+            )->fetchAll();
+        }
     }
 
     $dailySales = $pdo->query(
@@ -67,16 +95,30 @@ if ($method === 'GET' && $action === 'overview') {
     )->fetchAll();
     $dailySales = array_reverse($dailySales);
 
-    $recentPurchases = $pdo->query(
-        'SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note, p.created_at,
-                b.name AS branch_name, u.full_name AS customer_name, w.account_code
-         FROM purchases p
-         INNER JOIN branches b ON b.id = p.branch_id
-         INNER JOIN wallet_accounts w ON w.id = p.wallet_id
-         INNER JOIN users u ON u.id = w.user_id
-         ORDER BY p.created_at DESC
-         LIMIT 12'
-    )->fetchAll();
+    try {
+        $recentPurchases = $pdo->query(
+            'SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note, p.created_at,
+                    b.name AS branch_name, u.full_name AS customer_name, w.account_code
+             FROM purchases p
+             INNER JOIN branches b ON b.id = p.branch_id
+             INNER JOIN wallet_accounts w ON w.id = p.wallet_id
+             INNER JOIN users u ON u.id = w.user_id
+             ORDER BY p.created_at DESC
+             LIMIT 12'
+        )->fetchAll();
+    } catch (Throwable) {
+        $schemaWarnings[] = 'Faltan columnas product_name/quantity en la tabla purchases.';
+        $recentPurchases = $pdo->query(
+            'SELECT p.id, "Compra" AS product_name, 1 AS quantity, p.amount_cents, p.points_awarded, p.note, p.created_at,
+                    b.name AS branch_name, u.full_name AS customer_name, w.account_code
+             FROM purchases p
+             INNER JOIN branches b ON b.id = p.branch_id
+             INNER JOIN wallet_accounts w ON w.id = p.wallet_id
+             INNER JOIN users u ON u.id = w.user_id
+             ORDER BY p.created_at DESC
+             LIMIT 12'
+        )->fetchAll();
+    }
 
     $allClients = $pdo->query(
         'SELECT w.id AS walletId, w.account_code AS accountCode, w.current_balance AS points, w.status AS walletStatus,
@@ -131,9 +173,15 @@ if ($method === 'GET' && $action === 'overview') {
     $avgTicketCents = $totalPurchases > 0 ? (int)round($totalSalesCents / $totalPurchases) : 0;
     $topProduct = $productStats[0] ?? null;
 
+    $currentIp = client_ip();
+    $detectedBranch = detect_branch_by_ip($currentIp);
+
     json_response(200, [
         'branches' => $branches,
         'products' => $products,
+        'currentIp' => $currentIp,
+        'detectedBranch' => $detectedBranch,
+        'schemaWarnings' => array_values(array_unique($schemaWarnings)),
         'kpis' => [
             'totalClients' => count($allClients),
             'totalPurchases' => $totalPurchases,
@@ -608,8 +656,15 @@ if ($action === 'roles') {
         )->fetchAll();
 
         $branches = $pdo->query('SELECT id, name, allowed_ips FROM branches WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
+        $currentIp = client_ip();
 
-        json_response(200, ['roles' => $roles, 'staff' => $staff, 'branches' => $branches]);
+        json_response(200, [
+            'roles' => $roles,
+            'staff' => $staff,
+            'branches' => $branches,
+            'currentIp' => $currentIp,
+            'detectedBranch' => detect_branch_by_ip($currentIp),
+        ]);
     }
 
     if ($method === 'POST') {
@@ -730,7 +785,6 @@ if ($method === 'POST' && $action === 'track') {
     $body = read_json_body();
     $target = trim((string)($body['target'] ?? ''));
     $label = trim((string)($body['label'] ?? ''));
-    $branchId = isset($body['branchId']) && (int)$body['branchId'] > 0 ? (int)$body['branchId'] : $user['branchId'];
 
     if ($target !== '') {
         write_audit_log(
@@ -738,10 +792,10 @@ if ($method === 'POST' && $action === 'track') {
             'UI_CLICK',
             'UI',
             substr($target, 0, 64),
-            ['label' => mb_substr($label, 0, 100)],
+            ['label' => mb_substr($label, 0, 100), 'selectedBranchId' => isset($body['branchId']) ? (int)$body['branchId'] : null],
             'CLICK',
             mb_substr("Clic en: {$label}", 0, 255),
-            $branchId
+            null
         );
     }
     json_response(200, ['ok' => true]);

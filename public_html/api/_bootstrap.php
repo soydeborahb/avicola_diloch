@@ -134,31 +134,51 @@ function verify_same_origin(): void
     }
 }
 
+function branch_ip_list(string $raw): array
+{
+    return array_values(array_filter(array_map('trim', explode(',', $raw)), static fn (string $v): bool => $v !== ''));
+}
+
+function detect_branch_by_ip(?string $ip): ?array
+{
+    if ($ip === null || $ip === '') {
+        return null;
+    }
+    try {
+        $rows = db()->query('SELECT id, name, allowed_ips FROM branches WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
+    } catch (Throwable) {
+        return null;
+    }
+    foreach ($rows as $row) {
+        $list = branch_ip_list((string)($row['allowed_ips'] ?? ''));
+        if ($list !== [] && in_array($ip, $list, true)) {
+            return ['id' => (int)$row['id'], 'name' => (string)$row['name']];
+        }
+    }
+    return null;
+}
+
 function check_ip_authorized(?int $branchId, ?string $ip): bool
 {
     if ($ip === null || $ip === '') {
         return false;
     }
     if ($branchId !== null && $branchId > 0) {
-        $st = db()->prepare('SELECT allowed_ips FROM branches WHERE id = ? LIMIT 1');
-        $st->execute([$branchId]);
-        $row = $st->fetch();
+        try {
+            $st = db()->prepare('SELECT allowed_ips FROM branches WHERE id = ? LIMIT 1');
+            $st->execute([$branchId]);
+            $row = $st->fetch();
+        } catch (Throwable) {
+            return false;
+        }
         if (!$row) {
             return false;
         }
-        $list = array_filter(array_map('trim', explode(',', (string)$row['allowed_ips'])));
-        return $list === [] || in_array($ip, $list, true);
+        $list = branch_ip_list((string)($row['allowed_ips'] ?? ''));
+        return $list !== [] && in_array($ip, $list, true);
     }
 
-    // Si no se especifica sucursal, basta con que coincida con la IP autorizada de alguna sucursal activa
-    $rows = db()->query('SELECT allowed_ips FROM branches WHERE is_active = 1')->fetchAll();
-    foreach ($rows as $row) {
-        $list = array_filter(array_map('trim', explode(',', (string)$row['allowed_ips'])));
-        if (in_array($ip, $list, true)) {
-            return true;
-        }
-    }
-    return false;
+    return detect_branch_by_ip($ip) !== null;
 }
 
 function write_audit_log(
@@ -172,25 +192,53 @@ function write_audit_log(
     ?int $branchId = null
 ): void {
     $ip = client_ip();
-    $ipAuthorized = check_ip_authorized($branchId, $ip) ? 1 : 0;
+    $resolvedBranchId = $branchId;
+    if ($resolvedBranchId === null) {
+        $detected = detect_branch_by_ip($ip);
+        $resolvedBranchId = $detected ? $detected['id'] : null;
+    }
+    $ipAuthorized = check_ip_authorized($resolvedBranchId, $ip) ? 1 : 0;
 
-    $st = db()->prepare(
-        'INSERT INTO audit_logs (actor_user_id, event_category, action, target_type, target_id, branch_id, ip_address, ip_authorized, user_agent, details_text, metadata)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    );
-    $st->execute([
-        $actorUserId,
-        substr($category, 0, 32),
-        substr($action, 0, 80),
-        substr($targetType, 0, 48),
-        substr($targetId, 0, 64),
-        $branchId,
-        $ip,
-        $ipAuthorized,
-        client_user_agent(),
-        mb_substr($detailsText, 0, 255),
-        $metadata !== null ? json_encode($metadata, JSON_UNESCAPED_UNICODE) : null,
-    ]);
+    try {
+        $st = db()->prepare(
+            'INSERT INTO audit_logs (actor_user_id, event_category, action, target_type, target_id, branch_id, ip_address, ip_authorized, user_agent, details_text, metadata)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $st->execute([
+            $actorUserId,
+            substr($category, 0, 32),
+            substr($action, 0, 80),
+            substr($targetType, 0, 48),
+            substr($targetId, 0, 64),
+            $resolvedBranchId,
+            $ip,
+            $ipAuthorized,
+            client_user_agent(),
+            mb_substr($detailsText, 0, 255),
+            $metadata !== null ? json_encode($metadata, JSON_UNESCAPED_UNICODE) : null,
+        ]);
+    } catch (Throwable) {
+        // Fallback para esquemas antiguos sin event_category / details_text
+        try {
+            $st = db()->prepare(
+                'INSERT INTO audit_logs (actor_user_id, action, target_type, target_id, branch_id, ip_address, ip_authorized, user_agent, metadata)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $st->execute([
+                $actorUserId,
+                substr($action, 0, 80),
+                substr($targetType, 0, 48),
+                substr($targetId, 0, 64),
+                $resolvedBranchId,
+                $ip,
+                $ipAuthorized,
+                client_user_agent(),
+                $metadata !== null ? json_encode($metadata, JSON_UNESCAPED_UNICODE) : null,
+            ]);
+        } catch (Throwable) {
+            // No bloquear la operación principal si la tabla de auditoría está incompleta
+        }
+    }
 }
 
 function create_session_cookie(int $userId): void

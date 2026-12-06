@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css?v=4">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=6" defer></script>
+  <script src="js/app.js?v=7" defer></script>
 </head>
 <body>
 
@@ -17,7 +17,7 @@
 <div id="v-inicio" class="view">
   <header class="top">
     <a class="logo" href="#inicio">Avícola <span>Diloch</span></a>
-    <nav>
+    <nav id="homeNav">
       <a href="#ubicaciones">Ubicaciones</a>
       <a href="#ingresar">Ingresar</a>
       <a class="cta" href="#registro">Crear cuenta</a>
@@ -70,7 +70,7 @@
 <div id="v-ubicaciones" class="view">
   <header class="top">
     <a class="logo" href="#inicio">Avícola <span>Diloch</span></a>
-    <nav>
+    <nav id="locNav">
       <a href="#inicio">Inicio</a>
       <a href="#ingresar">Ingresar</a>
       <a class="cta" href="#registro">Crear cuenta</a>
@@ -153,13 +153,14 @@
 <div id="v-panel" class="view">
   <div class="app">
     <aside class="side">
-      <a class="logo" href="#panel">Avícola <span>Diloch</span></a>
+      <a class="logo" href="#inicio" title="Volver al sitio web">Avícola <span>Diloch</span></a>
       <a href="#panel" data-p="panel">🏠 Inicio</a>
       <a href="#tarjeta" data-p="tarjeta">🍗 Mi tarjeta y QR</a>
       <a href="#mis-ubicaciones" data-p="mis-ubicaciones">📍 Ubicaciones</a>
       <a href="#perfil" data-p="perfil">✏️ Mi perfil</a>
       <a href="#ajustes" data-p="ajustes">⚙️ Configuración</a>
       <a href="#soporte" data-p="soporte">💬 Soporte</a>
+      <a href="#inicio">🌐 Ver sitio web</a>
       <a class="out" href="#salir">🚪 Cerrar sesión</a>
     </aside>
 
@@ -256,9 +257,10 @@
 <div id="v-admin" class="view">
   <div class="app">
     <aside class="side">
-      <a class="logo" href="#admin">Diloch <span>Admin</span></a>
+      <a class="logo" href="#inicio" title="Volver al sitio web">Diloch <span>Admin</span></a>
       <label for="curB" style="color:#fff;margin:4px 8px 2px;font-size:.85rem">Local actual</label>
-      <select id="curB" style="margin:0 0 10px"></select>
+      <select id="curB" style="margin:0 0 6px"></select>
+      <div class="small" id="curIpBadge" style="color:#FFE8B3;margin:0 6px 10px;line-height:1.35"></div>
       <a href="#admin" data-a="admin" id="navResumen">📊 Resumen</a>
       <a href="#caja" data-a="caja" id="navCaja">🧾 Caja</a>
       <a href="#clientes" data-a="clientes" id="navClientes">👥 Clientes</a>
@@ -267,6 +269,7 @@
       <a href="#roles" data-a="roles" id="navRoles">🔑 Roles y Seguridad</a>
       <a href="#auditoria" data-a="auditoria" id="navAuditoria">🛡️ Auditoría</a>
       <a href="#qr-registro" data-a="qr-registro">🔳 QR de registro</a>
+      <a href="#inicio">🌐 Ver sitio web</a>
       <a class="out" href="#salir">🚪 Cerrar sesión</a>
     </aside>
 
@@ -274,6 +277,7 @@
       <!-- RESUMEN + KPIs + GRÁFICOS -->
       <section class="pane" id="a-admin">
         <h1>Resumen e Indicadores</h1>
+        <div class="err" id="adminErr"></div>
         <div class="grid" id="kpis"></div>
 
         <div class="charts">
@@ -558,7 +562,9 @@
         </div>
 
         <h2 style="margin-top:28px">IPs autorizadas por sucursal (Anti-ventas desde casa)</h2>
-        <p class="small" style="margin-top:0">Si un empleado inicia sesión o registra una venta desde una IP distinta a las autorizadas en su sucursal, se marcará como alerta roja en Auditoría.</p>
+        <div class="card" id="myIpInfo" style="margin-bottom:14px">
+          <p style="margin:0">Cargando detección de IP actual...</p>
+        </div>
         <div class="grid" id="branchIpsWrap"></div>
       </section>
 

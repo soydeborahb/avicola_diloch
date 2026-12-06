@@ -162,7 +162,7 @@ if ($action === 'login') {
         ['role' => $role],
         'AUTH',
         "Inicio de sesión ({$role})",
-        $branchId
+        null
     );
 
     json_response(200, [

@@ -366,9 +366,25 @@
     return r ? r.permissions : [];
   }
 
+  function detectDemoBranchByIp(db, ip) {
+    if (!ip) return null;
+    for (var i = 0; i < db.branches.length; i++) {
+      var list = String(db.branches[i].allowed_ips || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+      if (list.indexOf(ip) > -1) return { id: db.branches[i].id, name: db.branches[i].name };
+    }
+    return null;
+  }
+
   function pushDemoAudit(db, user, cat, action, details, branchId) {
-    var br = db.branches.filter(function (b) { return b.id === Number(branchId); })[0];
-    var allowed = !br || String(br.allowed_ips || "").split(",").map(function (s) { return s.trim(); }).indexOf("127.0.0.1") > -1;
+    var ip = "127.0.0.1";
+    var resolvedId = (branchId !== undefined && branchId !== null && Number(branchId) > 0) ? Number(branchId) : null;
+    var br = resolvedId ? db.branches.filter(function (b) { return b.id === resolvedId; })[0] : null;
+    if (!br && resolvedId === null) {
+      var det = detectDemoBranchByIp(db, ip);
+      br = det ? db.branches.filter(function (b) { return b.id === det.id; })[0] : null;
+    }
+    var list = br ? String(br.allowed_ips || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean) : [];
+    var allowed = !!(br && list.indexOf(ip) > -1);
     db.auditLogs.unshift({
       id: Date.now() + Math.floor(Math.random() * 1000),
       created_at: new Date().toISOString(),
@@ -377,8 +393,8 @@
       event_category: cat,
       action: action,
       details_text: details,
-      branch_name: br ? br.name : "-",
-      ip_address: "127.0.0.1",
+      branch_name: br ? br.name : null,
+      ip_address: ip,
       ip_authorized: allowed ? 1 : 0
     });
     if (db.auditLogs.length > 250) db.auditLogs = db.auditLogs.slice(0, 250);
@@ -414,7 +430,7 @@
         return Promise.resolve({ user: db.currentUser });
       }
       if (action === "logout") {
-        if (db.currentUser) pushDemoAudit(db, db.currentUser, "AUTH", "LOGOUT", "Cierre de sesión", db.currentUser.branchId);
+        if (db.currentUser) pushDemoAudit(db, db.currentUser, "AUTH", "LOGOUT", "Cierre de sesión", null);
         db.currentUser = null;
         saveDemoDb(db);
         return Promise.resolve({ ok: true });
@@ -437,7 +453,7 @@
             notifyPoints: true,
             notifyPromos: true
           };
-          pushDemoAudit(db, db.currentUser, "AUTH", "LOGIN_SUCCESS", "Inicio de sesión (" + staffHit.role + ")", staffHit.branch_id);
+          pushDemoAudit(db, db.currentUser, "AUTH", "LOGIN_SUCCESS", "Inicio de sesión (" + staffHit.role + ")", null);
           saveDemoDb(db);
           return Promise.resolve({ user: db.currentUser });
         }
@@ -534,7 +550,7 @@
     if (path === "admin.php") {
       if (action === "track") {
         if (db.currentUser) {
-          pushDemoAudit(db, db.currentUser, "CLICK", "UI_CLICK", "Clic en: " + String(body.label || body.target || ""), body.branchId);
+          pushDemoAudit(db, db.currentUser, "CLICK", "UI_CLICK", "Clic en: " + String(body.label || body.target || ""), null);
           saveDemoDb(db);
         }
         return Promise.resolve({ ok: true });
@@ -601,6 +617,9 @@
         return Promise.resolve({
           branches: db.branches,
           products: db.products,
+          currentIp: "127.0.0.1",
+          detectedBranch: detectDemoBranchByIp(db, "127.0.0.1"),
+          schemaWarnings: [],
           kpis: {
             totalClients: db.clients.length,
             totalPurchases: db.purchases.length,
@@ -791,7 +810,13 @@
 
       if (action === "roles") {
         if (!opts || !opts.method || opts.method === "GET") {
-          return Promise.resolve({ roles: db.roles, staff: db.staff, branches: db.branches });
+          return Promise.resolve({
+            roles: db.roles,
+            staff: db.staff,
+            branches: db.branches,
+            currentIp: "127.0.0.1",
+            detectedBranch: detectDemoBranchByIp(db, "127.0.0.1")
+          });
         }
         if (opts.method === "POST") {
           var codeR = String(body.code || "").trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_");
@@ -1333,6 +1358,20 @@
 
     return api("api/admin.php?action=overview" + (q ? "&q=" + encodeURIComponent(q) : "")).then(function (d) {
       state.adminData = d;
+      if ($("#adminErr")) {
+        if (Array.isArray(d.schemaWarnings) && d.schemaWarnings.length > 0) {
+          $("#adminErr").innerHTML = "⚠️ Base de datos incompleta en el servidor (" + esc(d.schemaWarnings.join(" ")) + "). Ejecuta <code>database/upgrade_hostinger.sql</code> en phpMyAdmin.";
+          $("#adminErr").classList.add("on");
+        } else {
+          $("#adminErr").textContent = "";
+          $("#adminErr").classList.remove("on");
+        }
+      }
+      if ($("#curIpBadge")) {
+        $("#curIpBadge").innerHTML = d.detectedBranch
+          ? "📍 Detectado en: <b>" + esc(d.detectedBranch.name) + "</b><br>IP: <code>" + esc(d.currentIp || "-") + "</code>"
+          : "🏠 <b>Fuera de local</b> (IP externa)<br>IP: <code>" + esc(d.currentIp || "-") + "</code>";
+      }
       if (Array.isArray(d.branches) && d.branches.length > 0) state.branches = d.branches;
       if (Array.isArray(d.products) && d.products.length > 0) state.products = d.products;
       if ($("#curB").options.length === 0) renderBranchesAndProducts();
@@ -1396,7 +1435,12 @@
       $("#optIn").value = d.rewardOptions.map(function (o) { return o.title; }).join(", ");
       if (state.selectedClientCode) renderClientDetail(state.selectedClientCode);
     }).catch(function (err) {
-      if (err.status === 401) { state.user = null; location.hash = "ingresar"; }
+      if (err.status === 401) { state.user = null; location.hash = "ingresar"; return; }
+      if ($("#adminErr")) {
+        $("#adminErr").textContent = "Error al cargar el resumen: " + (err.message || "Verifica la base de datos en Hostinger (database/upgrade_hostinger.sql).");
+        $("#adminErr").classList.add("on");
+      }
+      toast(err.message || "Error al cargar el panel");
     });
   }
 
@@ -1521,14 +1565,33 @@
         return tr([esc(s.full_name), esc(s.email), '<span class="badge warn">' + esc(s.role) + "</span>", esc(s.branch_name || "Todas"), selectRole]);
       }).join("");
 
+      var myIp = d.currentIp || "-";
+      var detB = d.detectedBranch;
+      if ($("#myIpInfo")) {
+        $("#myIpInfo").innerHTML =
+          '<p style="margin:0 0 6px"><b>Tu IP pública detectada en este momento:</b> <code>' + esc(myIp) + '</code> ' +
+          (detB
+            ? '<span class="badge ok">📍 Coincide con: ' + esc(detB.name) + "</span>"
+            : '<span class="badge err">🏠 Fuera de local (no coincide con ninguna sucursal)</span>') +
+          "</p>" +
+          '<p class="small" style="margin:0">Google Maps solo ubica el edificio físico y no puede leer la IP del router. Para vincular cada sucursal, abre esta pantalla desde la computadora o Wi-Fi de ese local y pulsa <b>📍 Usar mi IP actual aquí</b> en la tarjeta correspondiente.</p>';
+      }
+
       $("#branchIpsWrap").innerHTML = d.branches.map(function (b) {
         return '<form class="card" data-form="branch_ip" data-bid="' + esc(b.id) + '">' +
           "<h3>" + esc(b.name) + "</h3>" +
           '<label>IPs autorizadas (separadas por coma)</label>' +
           '<input name="ips" value="' + esc(b.allowed_ips || "127.0.0.1,::1") + '" required>' +
-          '<div class="row"><button type="submit" class="btn sm red">Guardar IPs</button></div></form>';
+          '<div class="row">' +
+          '<button type="button" class="btn sm" data-act="use_my_ip" data-v="' + esc(b.id) + '" data-ip="' + esc(myIp) + '">📍 Usar mi IP actual aquí</button>' +
+          '<button type="submit" class="btn sm red">Guardar IPs</button>' +
+          "</div></form>";
       }).join("");
-    }).catch(function () {});
+    }).catch(function (err) {
+      if ($("#myIpInfo")) {
+        $("#myIpInfo").innerHTML = '<p style="margin:0">⚠️ No se pudieron cargar los roles/IPs: ' + esc(err.message || "Ejecuta database/upgrade_hostinger.sql en phpMyAdmin.") + "</p>";
+      }
+    });
   }
 
   /* ---------- AUDITORÍA FORENSE ---------- */
@@ -1562,7 +1625,7 @@
                 esc(l.actor_email || "sistema") + "<br><small>" + esc(l.actor_role || "-") + "</small>",
                 catBadge,
                 "<b>" + esc(l.action) + "</b><br><small>" + esc(l.details_text || (l.target_type + ":" + l.target_id)) + "</small>",
-                esc(l.branch_name || "-"),
+                l.branch_name ? esc(l.branch_name) : '<span class="badge mute">🏠 Fuera de local</span>',
                 "<code>" + esc(l.ip_address || "-") + "</code><br>" + ipBadge
               ]);
             }).join("")
@@ -1570,8 +1633,26 @@
       }).catch(function () {});
   }
 
+  function syncPublicNavs() {
+    var homeNav = $("#homeNav");
+    var locNav = $("#locNav");
+    var panelHref = state.user ? (state.user.role === "CUSTOMER" ? "#panel" : "#admin") : "";
+    var panelLabel = state.user ? (state.user.role === "CUSTOMER" ? "🎫 Mi tarjeta" : "📊 Panel Admin") : "";
+    if (homeNav) {
+      homeNav.innerHTML = state.user
+        ? '<a href="#ubicaciones">Ubicaciones</a><a class="cta" href="' + panelHref + '">' + panelLabel + '</a><a href="#salir">Salir</a>'
+        : '<a href="#ubicaciones">Ubicaciones</a><a href="#ingresar">Ingresar</a><a class="cta" href="#registro">Crear cuenta</a>';
+    }
+    if (locNav) {
+      locNav.innerHTML = state.user
+        ? '<a href="#inicio">Inicio</a><a class="cta" href="' + panelHref + '">' + panelLabel + '</a><a href="#salir">Salir</a>'
+        : '<a href="#inicio">Inicio</a><a href="#ingresar">Ingresar</a><a class="cta" href="#registro">Crear cuenta</a>';
+    }
+  }
+
   /* ---------- ROUTER ---------- */
   function route() {
+    syncPublicNavs();
     var h = (location.hash || "#inicio").slice(1);
     if (h === "salir") {
       api("api/auth.php?action=logout", { method: "POST", body: "{}" }).finally(function () {
@@ -1716,6 +1797,28 @@
       aXml.click();
       document.body.removeChild(aXml);
       toast("XML de ejemplo descargado. Arrástralo a la zona punteada.");
+    } else if (act === "use_my_ip") {
+      var myIpVal = String(b.dataset.ip || "").trim();
+      var bidNum = Number(val);
+      if (!myIpVal || myIpVal === "-") {
+        toast("No se detectó tu IP actual.");
+        return;
+      }
+      var ipForm = b.closest("form");
+      var ipInput = ipForm ? ipForm.querySelector('input[name="ips"]') : null;
+      var curIps = ipInput ? ipInput.value.split(",").map(function (x) { return x.trim(); }).filter(Boolean) : [];
+      var onlyLocalDefaults = curIps.every(function (x) { return x === "127.0.0.1" || x === "::1"; });
+      var nextList = onlyLocalDefaults ? [myIpVal] : (curIps.indexOf(myIpVal) > -1 ? curIps : curIps.concat([myIpVal]));
+      var nextIpsStr = nextList.join(",");
+      if (ipInput) ipInput.value = nextIpsStr;
+      state.busy = true;
+      api("api/admin.php?action=branch_ips", {
+        method: "PUT", body: JSON.stringify({ branchId: bidNum, allowedIps: nextIpsStr })
+      }).then(function () {
+        toast("IP " + myIpVal + " guardada en esta sucursal");
+        return renderAdminPanel("roles");
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
     } else if (act === "confirm-pending-xml" && state.pendingXmlText) {
       submitSriXmlText(state.pendingXmlText);
     }
