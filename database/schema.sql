@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS `branches` (
   `name` VARCHAR(100) NOT NULL,
   `address` VARCHAR(200) NOT NULL,
   `schedule` VARCHAR(120) NOT NULL,
+  `maps_url` VARCHAR(255) NOT NULL DEFAULT '',
   `allowed_ips` VARCHAR(255) NOT NULL DEFAULT '127.0.0.1,::1',
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -370,10 +371,10 @@ INSERT IGNORE INTO `roles` (`code`, `name`, `description`, `permissions`, `is_sy
   ('CONTADOR', 'Contador', 'Gestiona ingresos, egresos, libro diario, balance general y cuadro de caja', '["resumen.ver","contabilidad.ver","contabilidad.registrar"]', 0),
   ('CUSTOMER', 'Cliente', 'Acceso a su tarjeta Diloch, QR personal e historial de compras', '["wallet.own"]', 1);
 
-INSERT IGNORE INTO `branches` (`code`, `name`, `address`, `schedule`, `allowed_ips`) VALUES
-  ('VERGELES', 'Vergeles', 'Dirección por confirmar, Vergeles, Guayaquil', 'Lun a Sáb 7:00–19:00', '127.0.0.1,::1'),
-  ('SUCURSAL_2', 'Sucursal 2', 'Dirección por confirmar, Guayaquil', 'Lun a Sáb 7:00–19:00', '127.0.0.1,::1'),
-  ('SUCURSAL_3', 'Sucursal 3', 'Dirección por confirmar, Guayaquil', 'Lun a Dom 7:00–18:00', '127.0.0.1,::1');
+INSERT IGNORE INTO `branches` (`id`, `code`, `name`, `address`, `schedule`, `maps_url`, `allowed_ips`) VALUES
+  (1, 'MATRIZ', 'Matriz', 'Colón entre la 13 y 14, Guayaquil', 'Lun a Sáb 7:00–19:00', 'https://maps.app.goo.gl/sPQay8PzMKW88b4fA?g_st=ic', '127.0.0.1,::1'),
+  (2, 'SUCURSAL_15_NOV', 'Sucursal 15 y 4 de Noviembre', '15 y 4 de Noviembre, Guayaquil', 'Lun a Sáb 7:00–19:00', 'https://maps.app.goo.gl/DoMBQBB9xFkog9nV7', '127.0.0.1,::1'),
+  (3, 'VERGELES', 'Sucursal Vergeles', 'Vergeles Mz. 97, Solar 26, diagonal al gimnasio Samuray', 'Lun a Dom 7:00–18:00', 'https://maps.app.goo.gl/Yevgx4d8ZEEpVhzc9?g_st=ic', '127.0.0.1,::1');
 
 INSERT IGNORE INTO `products` (`sku`, `name`, `unit_price_cents`) VALUES
   ('POLLO-ENT', 'Pollo entero fresco', 1250),

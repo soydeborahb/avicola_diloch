@@ -17,7 +17,7 @@ if ($method === 'GET' && $action === 'overview') {
     require_permission('resumen.ver');
     $q = strtolower(trim((string)($_GET['q'] ?? '')));
 
-    $branches = $pdo->query('SELECT id, code, name, allowed_ips FROM branches WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
+    $branches = $pdo->query('SELECT id, code, name, address, schedule, maps_url, allowed_ips FROM branches WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
     $products = $pdo->query('SELECT id, sku, name, unit_price_cents FROM products WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
 
     $branchStats = $pdo->query(

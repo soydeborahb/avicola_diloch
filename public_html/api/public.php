@@ -8,7 +8,7 @@ $cfg = load_config();
 try {
     $pdo = db();
     $branches = $pdo->query(
-        'SELECT id, code, name, address, schedule FROM branches WHERE is_active = 1 ORDER BY id ASC'
+        'SELECT id, code, name, address, schedule, maps_url FROM branches WHERE is_active = 1 ORDER BY id ASC'
     )->fetchAll();
 
     $options = $pdo->query(

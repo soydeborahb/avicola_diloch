@@ -2,9 +2,9 @@
   "use strict";
 
   var FALLBACK_LOCS = [
-    { id: 1, name: "Vergeles", address: "Dirección por confirmar, Vergeles, Guayaquil", schedule: "Lun a Sáb 7:00–19:00", allowed_ips: "127.0.0.1,::1" },
-    { id: 2, name: "Sucursal 2", address: "Dirección por confirmar, Guayaquil", schedule: "Lun a Sáb 7:00–19:00", allowed_ips: "127.0.0.1,::1" },
-    { id: 3, name: "Sucursal 3", address: "Dirección por confirmar, Guayaquil", schedule: "Lun a Dom 7:00–18:00", allowed_ips: "127.0.0.1,::1" }
+    { id: 1, name: "Matriz", address: "Colón entre la 13 y 14, Guayaquil", schedule: "Lun a Sáb 7:00–19:00", maps_url: "https://maps.app.goo.gl/sPQay8PzMKW88b4fA?g_st=ic", allowed_ips: "127.0.0.1,::1" },
+    { id: 2, name: "Sucursal 15 y 4 de Noviembre", address: "15 y 4 de Noviembre, Guayaquil", schedule: "Lun a Sáb 7:00–19:00", maps_url: "https://maps.app.goo.gl/DoMBQBB9xFkog9nV7", allowed_ips: "127.0.0.1,::1" },
+    { id: 3, name: "Sucursal Vergeles", address: "Vergeles Mz. 97, Solar 26, diagonal al gimnasio Samuray", schedule: "Lun a Dom 7:00–18:00", maps_url: "https://maps.app.goo.gl/Yevgx4d8ZEEpVhzc9?g_st=ic", allowed_ips: "127.0.0.1,::1" }
   ];
 
   var FALLBACK_PRODUCTS = [
@@ -342,6 +342,12 @@
     try { db = JSON.parse(localStorage.getItem(DEMO_STORAGE_KEY)); } catch (e) {}
     if (!db || !Array.isArray(db.roles) || !Array.isArray(db.journalEntries)) {
       db = seedDemoDb();
+      saveDemoDb(db);
+    } else if (!db.branches || !db.branches[0] || !db.branches[0].maps_url) {
+      db.branches = FALLBACK_LOCS.map(function (fb, idx) {
+        var cur = (db.branches && db.branches[idx]) || {};
+        return Object.assign({}, fb, { allowed_ips: cur.allowed_ips || fb.allowed_ips });
+      });
       saveDemoDb(db);
     }
     return db;
@@ -1150,7 +1156,13 @@
 
   function renderBranchesAndProducts() {
     var html = state.branches.map(function (b) {
-      return '<div class="card"><div class="pin">📍</div><h3>' + esc(b.name) + "</h3><p>" + esc(b.address) + "</p><p>" + esc(b.schedule) + "</p></div>";
+      var safeUrl = /^https:\/\/maps\.app\.goo\.gl\/|^https:\/\/(www\.)?google\.com\/maps/i.test(String(b.maps_url || ""))
+        ? b.maps_url
+        : "";
+      var mapBtn = safeUrl
+        ? '<div class="row" style="margin-top:12px"><a class="btn sm" href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer">🗺️ Ver en Google Maps</a></div>'
+        : "";
+      return '<div class="card"><div class="pin">📍</div><h3>' + esc(b.name) + "</h3><p>" + esc(b.address) + "</p><p>" + esc(b.schedule) + "</p>" + mapBtn + "</div>";
     }).join("");
     $$(".locs").forEach(function (el) { el.innerHTML = html; });
 
