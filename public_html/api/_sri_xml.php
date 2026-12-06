@@ -124,6 +124,28 @@ function parse_sri_invoice_xml(string $xmlContent): array
     ];
 }
 
+function tax_id_base(string $raw): string
+{
+    $d = preg_replace('/\D+/', '', $raw) ?? '';
+    if (strlen($d) === 13 && str_ends_with($d, '001')) {
+        return substr($d, 0, 10);
+    }
+    return $d;
+}
+
+function tax_ids_match(string $a, string $b): bool
+{
+    $ba = tax_id_base($a);
+    $bb = tax_id_base($b);
+    return $ba !== '' && $ba === $bb;
+}
+
+function is_consumidor_final(string $raw): bool
+{
+    $d = preg_replace('/\D+/', '', $raw) ?? '';
+    return $d === '' || $d === '9999999999999' || $d === '9999999999';
+}
+
 /**
  * Registra atómicamente una factura XML del SRI en MySQL (compras, ítems, puntos e ingreso contable).
  */
@@ -173,21 +195,32 @@ function commit_sri_invoice(
 
         // 3. Localizar cliente: primero por código QR si fue provisto; si no, por Cédula/RUC del XML (<identificacionComprador>)
         $wallet = null;
-        if ($overrideCustomerCode !== null && $overrideCustomerCode !== '') {
+        $usedQrOverride = ($overrideCustomerCode !== null && trim($overrideCustomerCode) !== '');
+        if ($usedQrOverride) {
             $code = normalize_customer_code($overrideCustomerCode);
-            $wSt = $pdo->prepare('SELECT id, user_id, account_code, current_balance, version, status FROM wallet_accounts WHERE account_code = ? FOR UPDATE');
-            $wSt->execute([$code]);
-            $wallet = $wSt->fetch();
-        } elseif ($parsed['buyerTaxId'] !== '' && $parsed['buyerTaxId'] !== '9999999999999') {
             $wSt = $pdo->prepare(
-                'SELECT w.id, w.user_id, w.account_code, w.current_balance, w.version, w.status
+                'SELECT w.id, w.user_id, w.account_code, w.current_balance, w.version, w.status,
+                        u.tax_id AS user_tax_id, u.full_name AS user_full_name
                  FROM wallet_accounts w
                  INNER JOIN users u ON u.id = w.user_id
-                 WHERE u.tax_id = ?
+                 WHERE w.account_code = ?
+                 FOR UPDATE'
+            );
+            $wSt->execute([$code]);
+            $wallet = $wSt->fetch();
+        } elseif (!is_consumidor_final($parsed['buyerTaxId'])) {
+            $baseTax = tax_id_base($parsed['buyerTaxId']);
+            $rucTax = strlen($baseTax) === 10 ? ($baseTax . '001') : $baseTax;
+            $wSt = $pdo->prepare(
+                'SELECT w.id, w.user_id, w.account_code, w.current_balance, w.version, w.status,
+                        u.tax_id AS user_tax_id, u.full_name AS user_full_name
+                 FROM wallet_accounts w
+                 INNER JOIN users u ON u.id = w.user_id
+                 WHERE u.tax_id IN (?, ?, ?)
                  LIMIT 1
                  FOR UPDATE'
             );
-            $wSt->execute([$parsed['buyerTaxId']]);
+            $wSt->execute([$parsed['buyerTaxId'], $baseTax, $rucTax]);
             $wallet = $wSt->fetch();
         }
 
@@ -195,6 +228,45 @@ function commit_sri_invoice(
             $pdo->rollBack();
             $hint = $parsed['buyerTaxId'] !== '' ? "cédula/RUC {$parsed['buyerTaxId']}" : 'consumidor final';
             throw new RuntimeException("No se encontró tarjeta Diloch asociada ({$hint}). Escanea el QR del cliente para asociar esta factura.", 404);
+        }
+
+        // Validación antifraude: si se escaneó un QR y la factura trae cédula/RUC real, debe coincidir con la tarjeta
+        if ($usedQrOverride && !is_consumidor_final($parsed['buyerTaxId'])) {
+            $walletTax = trim((string)($wallet['user_tax_id'] ?? ''));
+            if ($walletTax === '') {
+                $pdo->rollBack();
+                write_audit_log(
+                    $actorUserId,
+                    'SRI_XML_TAX_MISSING',
+                    'PURCHASE',
+                    $parsed['invoiceNumber'],
+                    ['accountCode' => $wallet['account_code'], 'xmlTaxId' => $parsed['buyerTaxId'], 'xmlBuyer' => $parsed['buyerName']],
+                    'SECURITY',
+                    "Bloqueado XML {$parsed['invoiceNumber']}: tarjeta {$wallet['account_code']} sin cédula para validar {$parsed['buyerTaxId']}",
+                    $branchId
+                );
+                throw new RuntimeException(
+                    "La tarjeta {$wallet['account_code']} ({$wallet['user_full_name']}) no tiene cédula/RUC registrada en su perfil para validar esta factura de {$parsed['buyerName']} ({$parsed['buyerTaxId']}). Pídele que registre su cédula en Mi perfil; no se agregó punto.",
+                    409
+                );
+            }
+            if (!tax_ids_match($walletTax, $parsed['buyerTaxId'])) {
+                $pdo->rollBack();
+                write_audit_log(
+                    $actorUserId,
+                    'SRI_XML_TAX_MISMATCH',
+                    'PURCHASE',
+                    $parsed['invoiceNumber'],
+                    ['accountCode' => $wallet['account_code'], 'walletTaxId' => $walletTax, 'xmlTaxId' => $parsed['buyerTaxId'], 'xmlBuyer' => $parsed['buyerName']],
+                    'SECURITY',
+                    "Bloqueado XML {$parsed['invoiceNumber']}: cédula {$parsed['buyerTaxId']} no coincide con {$wallet['account_code']} ({$walletTax})",
+                    $branchId
+                );
+                throw new RuntimeException(
+                    "La cédula/RUC de la factura ({$parsed['buyerTaxId']} · {$parsed['buyerName']}) NO coincide con la registrada en la tarjeta {$wallet['account_code']} ({$walletTax}). No se acreditó ningún punto.",
+                    409
+                );
+            }
         }
 
         if ($wallet['status'] !== 'ACTIVE') {

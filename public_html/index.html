@@ -7,9 +7,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=5">
+  <link rel="stylesheet" href="css/styles.css?v=6">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=8" defer></script>
+  <script src="js/app.js?v=9" defer></script>
 </head>
 <body>
 
@@ -120,8 +120,8 @@
       <input id="r1" required autocomplete="name">
       <label for="r2">Celular</label>
       <input id="r2" type="tel" required autocomplete="tel">
-      <label for="rTax">Cédula o RUC (para sumar puntos automático con tu factura SRI)</label>
-      <input id="rTax" inputmode="numeric" maxlength="13" placeholder="Ej. 0912345678">
+      <label for="rTax">Cédula o RUC (obligatoria para validar tus facturas SRI)</label>
+      <input id="rTax" inputmode="numeric" minlength="10" maxlength="13" placeholder="Ej. 0912345678" required>
       <label for="r3">Correo</label>
       <input id="r3" type="email" required autocomplete="email">
       <label for="r4">Contraseña</label>
@@ -613,6 +613,16 @@
         <div class="qrbox" id="regQR2"></div>
       </section>
     </main>
+  </div>
+</div>
+
+<div class="modal-back" id="invModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="invTitle">
+    <div class="modal-head">
+      <h2 id="invTitle" style="margin:0">Detalle de consumo</h2>
+      <button type="button" class="btn sm ghost" id="invClose" aria-label="Cerrar">✕ Cerrar</button>
+    </div>
+    <div id="invModalBody"></div>
   </div>
 </div>
 

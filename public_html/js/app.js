@@ -92,6 +92,36 @@
     return "<tr><td>" + cells.join("</td><td>") + "</td></tr>";
   }
 
+  function trClick(cells, purchaseId) {
+    return '<tr class="click-row" data-purchase-id="' + esc(purchaseId) + '" title="Clic para ver factura detallada"><td>' + cells.join("</td><td>") + "</td></tr>";
+  }
+
+  function formatProdCell(p) {
+    var name = String(p.product_name || "Compra");
+    var m = name.match(/^(.*?)(\s*\(\+\d+\s+más\))$/i);
+    if (m) {
+      return esc(m[1]) + ' <span class="detail-pill">' + esc(m[2].trim()) + " · ver factura</span>";
+    }
+    return esc(name) + ' <span class="detail-pill">Ver detalle</span>';
+  }
+
+  function taxIdBase(raw) {
+    var d = String(raw || "").replace(/\D+/g, "");
+    if (d.length === 13 && d.slice(-3) === "001") return d.slice(0, 10);
+    return d;
+  }
+
+  function taxIdsMatch(a, b) {
+    var ba = taxIdBase(a);
+    var bb = taxIdBase(b);
+    return !!ba && ba === bb;
+  }
+
+  function isConsumidorFinal(raw) {
+    var d = String(raw || "").replace(/\D+/g, "");
+    return !d || d === "9999999999999" || d === "9999999999";
+  }
+
   function toast(msg) {
     var el = $("#toast");
     el.textContent = msg;
@@ -272,8 +302,10 @@
         });
         purchaseItems.push({
           purchase_id: pid,
+          product_code: prod.sku || "-",
           product_name: prod.name,
           quantity: qty,
+          unit_price_cents: isLow ? cents : prod.unit_price_cents,
           total_cents: cents
         });
         journalEntries.push({
@@ -502,6 +534,33 @@
 
     if (path === "wallet.php") {
       if (!db.currentUser) return fail(401, "No autenticado.");
+      if (action === "purchase_detail") {
+        var reqPid = Number(parsed.searchParams.get("id") || 0);
+        var pDet = db.purchases.filter(function (p) { return p.id === reqPid; })[0];
+        if (!pDet) return fail(404, "Factura o compra no encontrada.");
+        if (db.currentUser.role === "CUSTOMER" && pDet.accountCode !== db.currentUser.accountCode) {
+          return fail(403, "No autorizado.");
+        }
+        var cDet = db.clients.filter(function (c) { return c.accountCode === pDet.accountCode; })[0];
+        var detItems = (db.purchaseItems || []).filter(function (it) { return it.purchase_id === reqPid; });
+        if (!detItems.length) {
+          var uQty = Math.max(1, Number(pDet.quantity || 1));
+          detItems = [{
+            product_code: "-",
+            product_name: pDet.product_name || "Compra",
+            quantity: uQty,
+            unit_price_cents: Math.round(pDet.amount_cents / uQty),
+            total_cents: pDet.amount_cents
+          }];
+        }
+        return Promise.resolve({
+          purchase: Object.assign({}, pDet, {
+            customer_name: cDet ? cDet.fullName : "-",
+            account_code: pDet.accountCode
+          }),
+          items: detItems
+        });
+      }
       var me = db.clients.filter(function (c) { return c.id === db.currentUser.id; })[0];
       if (!me) return fail(404, "Billetera no encontrada.");
 
@@ -689,14 +748,30 @@
 
         var brX = db.branches.filter(function (b) { return b.id === Number(body.branchId); })[0] || db.branches[0];
         var clX = null;
-        if (body.customerCode && String(body.customerCode).trim() !== "") {
+        var usedQrX = !!(body.customerCode && String(body.customerCode).trim() !== "");
+        if (usedQrX) {
           var xc = normalizeCode(body.customerCode);
           clX = db.clients.filter(function (c) { return c.accountCode === xc; })[0];
-        } else if (parsedXml.buyerTaxId && parsedXml.buyerTaxId !== "9999999999999") {
-          clX = db.clients.filter(function (c) { return c.taxId === parsedXml.buyerTaxId; })[0];
+        } else if (!isConsumidorFinal(parsedXml.buyerTaxId)) {
+          clX = db.clients.filter(function (c) { return taxIdsMatch(c.taxId, parsedXml.buyerTaxId); })[0];
         }
         if (!clX) {
           return fail(404, "No encontramos tarjeta asociada a la cédula/RUC " + (parsedXml.buyerTaxId || "consumidor final") + ". Escanea el QR del cliente arriba y vuelve a subir.");
+        }
+        if (usedQrX && !isConsumidorFinal(parsedXml.buyerTaxId)) {
+          var clTax = String(clX.taxId || "").trim();
+          if (!clTax) {
+            pushDemoAudit(db, db.currentUser, "SECURITY", "SRI_XML_TAX_MISSING",
+              "Bloqueado XML " + parsedXml.invoiceNumber + ": tarjeta " + clX.accountCode + " sin cédula para validar " + parsedXml.buyerTaxId, brX.id);
+            saveDemoDb(db);
+            return fail(409, "La tarjeta " + clX.accountCode + " (" + clX.fullName + ") no tiene cédula/RUC registrada en su perfil para validar esta factura de " + parsedXml.buyerName + " (" + parsedXml.buyerTaxId + "). No se agregó punto.");
+          }
+          if (!taxIdsMatch(clTax, parsedXml.buyerTaxId)) {
+            pushDemoAudit(db, db.currentUser, "SECURITY", "SRI_XML_TAX_MISMATCH",
+              "Bloqueado XML " + parsedXml.invoiceNumber + ": cédula " + parsedXml.buyerTaxId + " no coincide con " + clX.accountCode + " (" + clTax + ")", brX.id);
+            saveDemoDb(db);
+            return fail(409, "La cédula/RUC de la factura (" + parsedXml.buyerTaxId + " · " + parsedXml.buyerName + ") NO coincide con la registrada en la tarjeta " + clX.accountCode + " (" + clTax + "). No se acreditó ningún punto.");
+          }
         }
 
         var hasPendX = db.redemptions.some(function (r) { return r.accountCode === clX.accountCode && r.status === "PENDING_PICKUP"; });
@@ -719,12 +794,19 @@
         db.purchases.push({
           id: pIdX, accountCode: clX.accountCode, branchId: brX.id, branch_name: brX.name,
           product_name: summaryProdX, quantity: totalUnitsX, amount_cents: parsedXml.totalCents,
-          points_awarded: awardedX, note: noteX, sri_access_key: parsedXml.claveAcceso,
-          invoice_number: parsedXml.invoiceNumber, created_at: new Date().toISOString()
+          points_awarded: awardedX, note: noteX, source: "XML_SRI", sri_access_key: parsedXml.claveAcceso,
+          invoice_number: parsedXml.invoiceNumber, customer_tax_id: parsedXml.buyerTaxId, created_at: new Date().toISOString()
         });
         if (!Array.isArray(db.purchaseItems)) db.purchaseItems = [];
         parsedXml.items.forEach(function (it) {
-          db.purchaseItems.push({ purchase_id: pIdX, product_name: it.name, quantity: it.quantity, total_cents: it.totalCents });
+          db.purchaseItems.push({
+            purchase_id: pIdX,
+            product_code: it.code || "-",
+            product_name: it.name,
+            quantity: it.quantity,
+            unit_price_cents: it.unitPriceCents || 0,
+            total_cents: it.totalCents
+          });
         });
 
         db.journalEntries.unshift({
@@ -1280,7 +1362,7 @@
       $("#hist").innerHTML = data.purchases.length
         ? data.purchases.map(function (p) {
             var pLabel = Number(p.points_awarded) > 0 ? "+" + p.points_awarded + " punto" : esc(p.note || "Sin punto");
-            return tr([fmtDate(p.created_at), esc(p.branch_name), esc(p.product_name || "Compra"), money(p.amount_cents), '<span class="pts' + (Number(p.points_awarded) ? "" : " no") + '">' + pLabel + "</span>"]);
+            return trClick([fmtDate(p.created_at), esc(p.branch_name), formatProdCell(p), money(p.amount_cents), '<span class="pts' + (Number(p.points_awarded) ? "" : " no") + '">' + pLabel + "</span>"], p.id);
           }).join("")
         : tr(["Aún no tienes compras", "", "", "", ""]);
 
@@ -1308,6 +1390,50 @@
     });
   }
 
+  function openPurchaseDetail(purchaseId) {
+    if (!purchaseId || !$("#invModal") || !$("#invModalBody")) return;
+    $("#invModalBody").innerHTML = "<p class='small'>Cargando factura detallada...</p>";
+    $("#invModal").hidden = false;
+
+    api("api/wallet.php?action=purchase_detail&id=" + encodeURIComponent(purchaseId))
+      .then(function (d) {
+        var p = d.purchase;
+        var items = Array.isArray(d.items) ? d.items : [];
+        var ptsText = Number(p.points_awarded) > 0
+          ? '<span class="badge ok">+' + esc(p.points_awarded) + " punto</span>"
+          : '<span class="badge mute">' + esc(p.note || "Sin punto") + "</span>";
+        var invLabel = p.invoice_number ? "Factura SRI " + esc(p.invoice_number) : "Compra registrada";
+
+        $("#invTitle").textContent = invLabel;
+        $("#invModalBody").innerHTML =
+          '<p class="small" style="margin:0 0 8px">Fecha: <b>' + esc(fmtDateTime(p.created_at)) + "</b> · Sucursal: <b>" + esc(p.branch_name || "-") + "</b> " + ptsText + "</p>" +
+          '<p class="small" style="margin:0 0 8px">Cliente: <b>' + esc(p.customer_name || "-") + "</b> (<code>" + esc(p.account_code || "-") + "</code>)" +
+          (p.customer_tax_id ? " · Cédula/RUC: <code>" + esc(p.customer_tax_id) + "</code>" : "") + "</p>" +
+          (p.sri_access_key ? '<p class="small" style="margin:0 0 12px;word-break:break-all">Clave de acceso SRI: <code>' + esc(p.sri_access_key) + "</code></p>" : "") +
+          '<div class="wrap"><table><thead><tr><th>Cód.</th><th>Producto</th><th>Cant.</th><th>P. Unit</th><th>Subtotal</th></tr></thead><tbody>' +
+          items.map(function (it) {
+            return tr([
+              esc(it.product_code || "-"),
+              esc(it.product_name || "-"),
+              esc(it.quantity),
+              money(it.unit_price_cents || 0),
+              money(it.total_cents || 0)
+            ]);
+          }).join("") +
+          '</tbody></table></div>' +
+          '<div class="row" style="justify-content:flex-end;margin-top:14px"><b>Total factura: ' + money(p.amount_cents) + "</b></div>";
+      })
+      .catch(function (err) {
+        $("#invModalBody").innerHTML = '<p class="small">' + esc(err.message || "No se pudo cargar el detalle.") + "</p>";
+      });
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && $("#invModal") && !$("#invModal").hidden) {
+      $("#invModal").hidden = true;
+    }
+  });
+
   /* ---------- PANEL ADMIN / KPIs / GRÁFICOS ---------- */
   function renderClientDetail(code) {
     if (!code) { $("#cdet").innerHTML = ""; return; }
@@ -1331,7 +1457,7 @@
         '<h3 style="margin-top:18px">Compras</h3><div class="wrap"><table><thead><tr><th>Fecha</th><th>Sucursal</th><th>Producto</th><th>Total</th><th>Puntos</th></tr></thead><tbody>' +
         (data.purchases.length
           ? data.purchases.map(function (p) {
-              return tr([fmtDate(p.created_at), esc(p.branch_name), esc(p.product_name || "-"), money(p.amount_cents), '<span class="pts' + (Number(p.points_awarded) ? "" : " no") + '">' + (Number(p.points_awarded) ? "+" + p.points_awarded + " punto" : esc(p.note)) + "</span>"]);
+              return trClick([fmtDate(p.created_at), esc(p.branch_name), formatProdCell(p), money(p.amount_cents), '<span class="pts' + (Number(p.points_awarded) ? "" : " no") + '">' + (Number(p.points_awarded) ? "+" + p.points_awarded + " punto" : esc(p.note)) + "</span>"], p.id);
             }).join("")
           : tr(["Sin compras", "", "", "", ""])) +
         "</tbody></table></div></div>";
@@ -1404,14 +1530,14 @@
 
       $("#recent").innerHTML = d.recentPurchases.length
         ? d.recentPurchases.map(function (p) {
-            return tr([
+            return trClick([
               fmtDate(p.created_at),
               esc(p.customer_name) + " (" + esc(p.account_code) + ")",
-              esc(p.product_name || "-") + " ×" + esc(p.quantity || 1),
+              formatProdCell(p),
               esc(p.branch_name),
               money(p.amount_cents),
               '<span class="pts' + (Number(p.points_awarded) ? "" : " no") + '">' + (Number(p.points_awarded) ? "+" + p.points_awarded + " punto" : esc(p.note)) + "</span>"
-            ]);
+            ], p.id);
           }).join("")
         : tr(["Sin compras aún", "", "", "", "", ""]);
 
@@ -1761,6 +1887,17 @@
       $$("#accTabs button").forEach(function (b) { b.classList.toggle("on", b === subBtn); });
       $$("#a-contabilidad .subpane").forEach(function (p) { p.classList.toggle("on", p.id === "acc-" + targetSub); });
       trackClick("subtab:" + targetSub, subBtn.textContent.trim());
+      return;
+    }
+
+    var pRow = e.target.closest("[data-purchase-id]");
+    if (pRow) {
+      openPurchaseDetail(pRow.dataset.purchaseId);
+      return;
+    }
+
+    if (e.target.id === "invClose" || e.target.id === "invModal") {
+      if ($("#invModal")) $("#invModal").hidden = true;
       return;
     }
 

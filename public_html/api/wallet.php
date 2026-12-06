@@ -39,7 +39,7 @@ if ($method === 'GET' && $action === 'me') {
     $walletId = (int)$wallet['id'];
 
     $pSt = $pdo->prepare(
-        'SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note, p.created_at, b.name AS branch_name
+        'SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note, p.source, p.invoice_number, p.created_at, b.name AS branch_name
          FROM purchases p
          INNER JOIN branches b ON b.id = p.branch_id
          WHERE p.wallet_id = ?
@@ -87,6 +87,70 @@ if ($method === 'GET' && $action === 'me') {
         'pointsPerCard' => $pointsPerCard,
         'minPurchaseDollars' => $minPurchaseDollars,
     ]);
+}
+
+if ($method === 'GET' && $action === 'purchase_detail') {
+    $user = current_user();
+    if ($user === null) {
+        json_error(401, 'No autenticado.');
+    }
+    $purchaseId = (int)($_GET['id'] ?? 0);
+    if ($purchaseId <= 0) {
+        json_error(400, 'ID de compra inválido.');
+    }
+
+    $sql = 'SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note,
+                   p.source, p.sri_access_key, p.invoice_number, p.customer_tax_id, p.created_at,
+                   b.name AS branch_name, u.full_name AS customer_name, w.account_code
+            FROM purchases p
+            INNER JOIN branches b ON b.id = p.branch_id
+            INNER JOIN wallet_accounts w ON w.id = p.wallet_id
+            INNER JOIN users u ON u.id = w.user_id
+            WHERE p.id = ?';
+    $params = [$purchaseId];
+
+    if ($user['role'] === 'CUSTOMER') {
+        $sql .= ' AND w.user_id = ?';
+        $params[] = $user['id'];
+    } elseif ($user['role'] !== 'ADMIN' && !in_array('clientes.ver', $user['permissions'], true) && !in_array('resumen.ver', $user['permissions'], true)) {
+        json_error(403, 'No tienes permisos para ver el detalle de esta compra.');
+    }
+    $sql .= ' LIMIT 1';
+
+    $st = $pdo->prepare($sql);
+    $st->execute($params);
+    $purchase = $st->fetch();
+    if (!$purchase) {
+        json_error(404, 'Factura o compra no encontrada.');
+    }
+
+    $items = [];
+    try {
+        $iSt = $pdo->prepare(
+            'SELECT product_code, product_name, quantity, unit_price_cents, total_cents
+             FROM purchase_items
+             WHERE purchase_id = ?
+             ORDER BY id ASC'
+        );
+        $iSt->execute([$purchaseId]);
+        $items = $iSt->fetchAll();
+    } catch (Throwable) {
+        $items = [];
+    }
+
+    if ($items === []) {
+        $qty = max(1, (int)$purchase['quantity']);
+        $totalC = (int)$purchase['amount_cents'];
+        $items[] = [
+            'product_code' => '-',
+            'product_name' => (string)$purchase['product_name'],
+            'quantity' => $qty,
+            'unit_price_cents' => (int)round($totalC / $qty),
+            'total_cents' => $totalC,
+        ];
+    }
+
+    json_response(200, ['purchase' => $purchase, 'items' => $items]);
 }
 
 if ($method === 'POST' && $action === 'select-reward') {
