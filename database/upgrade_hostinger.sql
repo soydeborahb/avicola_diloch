@@ -248,14 +248,15 @@ SET `code` = CONCAT('TMP_BRANCH_', `id`)
 WHERE `id` IN (1, 2, 3);
 
 INSERT IGNORE INTO `branches` (`id`, `code`, `name`, `address`, `schedule`, `maps_url`, `allowed_ips`) VALUES
-  (1, 'MATRIZ', 'Matriz', 'Colón entre la 13 y 14, Guayaquil', 'Lun a Sáb 7:00–19:00', 'https://maps.app.goo.gl/sPQay8PzMKW88b4fA?g_st=ic', ''),
-  (2, 'SUCURSAL_15_NOV', 'Sucursal 15 y 4 de Noviembre', '15 y 4 de Noviembre, Guayaquil', 'Lun a Sáb 7:00–19:00', 'https://maps.app.goo.gl/DoMBQBB9xFkog9nV7', ''),
-  (3, 'VERGELES', 'Sucursal Vergeles', 'Vergeles Mz. 97, Solar 26, diagonal al gimnasio Samuray', 'Lun a Dom 7:00–18:00', 'https://maps.app.goo.gl/Yevgx4d8ZEEpVhzc9?g_st=ic', '');
+  (1, 'MATRIZ', 'Matriz', 'Colón entre la 13 y 14, Guayaquil', 'Lun a Sáb 7:00 a.m. – 2:00 p.m.', 'https://maps.app.goo.gl/sPQay8PzMKW88b4fA?g_st=ic', ''),
+  (2, 'SUCURSAL_15_NOV', 'Sucursal 15 y 4 de Noviembre', '15 y 4 de Noviembre, Guayaquil', 'Lun a Vie 7:00 a.m. – 6:30 p.m. · Sáb 7:00 a.m. – 5:30 p.m.', 'https://maps.app.goo.gl/DoMBQBB9xFkog9nV7', ''),
+  (3, 'VERGELES', 'Sucursal Vergeles', 'Vergeles Mz. 97, Solar 26, diagonal al gimnasio Samuray', 'Lun a Sáb 7:00 a.m. – 6:30 p.m.', 'https://maps.app.goo.gl/Yevgx4d8ZEEpVhzc9?g_st=ic', '');
 
 UPDATE `branches`
 SET `code` = 'MATRIZ',
     `name` = 'Matriz',
     `address` = 'Colón entre la 13 y 14, Guayaquil',
+    `schedule` = 'Lun a Sáb 7:00 a.m. – 2:00 p.m.',
     `maps_url` = 'https://maps.app.goo.gl/sPQay8PzMKW88b4fA?g_st=ic',
     `allowed_ips` = IF(`allowed_ips` = '127.0.0.1,::1', '', `allowed_ips`)
 WHERE `id` = 1;
@@ -264,6 +265,7 @@ UPDATE `branches`
 SET `code` = 'SUCURSAL_15_NOV',
     `name` = 'Sucursal 15 y 4 de Noviembre',
     `address` = '15 y 4 de Noviembre, Guayaquil',
+    `schedule` = 'Lun a Vie 7:00 a.m. – 6:30 p.m. · Sáb 7:00 a.m. – 5:30 p.m.',
     `maps_url` = 'https://maps.app.goo.gl/DoMBQBB9xFkog9nV7',
     `allowed_ips` = IF(`allowed_ips` = '127.0.0.1,::1', '', `allowed_ips`)
 WHERE `id` = 2;
@@ -272,6 +274,7 @@ UPDATE `branches`
 SET `code` = 'VERGELES',
     `name` = 'Sucursal Vergeles',
     `address` = 'Vergeles Mz. 97, Solar 26, diagonal al gimnasio Samuray',
+    `schedule` = 'Lun a Sáb 7:00 a.m. – 6:30 p.m.',
     `maps_url` = 'https://maps.app.goo.gl/Yevgx4d8ZEEpVhzc9?g_st=ic',
     `allowed_ips` = IF(`allowed_ips` = '127.0.0.1,::1', '', `allowed_ips`)
 WHERE `id` = 3;
