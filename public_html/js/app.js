@@ -1259,15 +1259,9 @@
     var max = total || 10;
     var h = "";
     for (var i = 1; i <= max; i++) {
-      if (i <= n) {
-        h += i === max
-          ? '<div class="dot f gift">🎁</div>'
-          : '<div class="dot f"><img class="dot-logo" src="images/sello-gallina.jpg" alt="Punto Diloch"></div>';
-      } else if (i === max) {
-        h += '<div class="dot g">⭐</div>';
-      } else {
-        h += '<div class="dot"></div>';
-      }
+      if (i <= n) h += '<div class="dot f">' + (i === max ? "🎁" : "🍗") + "</div>";
+      else if (i === max) h += '<div class="dot g">⭐</div>';
+      else h += '<div class="dot"></div>';
     }
     return h;
   }
