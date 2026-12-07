@@ -1262,7 +1262,7 @@
       if (i <= n) {
         h += i === max
           ? '<div class="dot f gift">🎁</div>'
-          : '<div class="dot f"><img class="dot-logo" src="images/logo-diloch.jpg" alt="Punto Diloch"></div>';
+          : '<div class="dot f"><img class="dot-logo" src="images/sello-gallina.jpg" alt="Punto Diloch"></div>';
       } else if (i === max) {
         h += '<div class="dot g">⭐</div>';
       } else {

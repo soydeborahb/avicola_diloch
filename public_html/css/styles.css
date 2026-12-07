@@ -159,7 +159,7 @@ a { color: inherit; }
   font-size: 1.5rem;
   background: rgba(255, 255, 255, .55);
 }
-.dot.f { background: #fff; border: 3px solid #3A1410; color: #fff; position: relative; }
+.dot.f { background: var(--red); border: 3px solid #3A1410; color: #fff; position: relative; }
 .dot.f.gift { background: var(--red); }
 .dot-logo {
   width: 100%;
