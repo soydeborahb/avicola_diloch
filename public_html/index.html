@@ -7,14 +7,20 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=9">
+  <link rel="stylesheet" href="css/styles.css?v=10">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=14" defer></script>
+  <script src="js/app.js?v=15" defer></script>
 </head>
 <body>
 
 <!-- PÚBLICO: Bienvenida -->
 <div id="v-inicio" class="view">
+  <div class="promo-banner" id="promoBanner" hidden>
+    <div class="promo-banner-inner">
+      <span id="promoBannerText"></span>
+      <a class="btn sm wa-btn" id="promoBannerWa" href="#" target="_blank" rel="noopener noreferrer" hidden>📲 Pedir por WhatsApp</a>
+    </div>
+  </div>
   <header class="top">
     <a class="logo" href="#inicio">Avícola <span>Diloch</span></a>
     <nav id="homeNav">
@@ -47,6 +53,18 @@
       <li><b>3. Suma 10 puntos</b>Completa tu tarjeta y canjea tu premio.</li>
     </ul>
   </div>
+
+  <section class="sec promos-sec" id="promosHome" hidden>
+    <div class="promos-head">
+      <div>
+        <span class="promo-kicker">🔥 Ofertas especiales</span>
+        <h2>Promociones vigentes</h2>
+        <p class="small" style="margin-top:4px">Haz tu pedido directamente en cualquiera de nuestros locales o escríbenos por WhatsApp.</p>
+      </div>
+      <a class="btn wa-btn" id="promosHeaderWa" href="#" target="_blank" rel="noopener noreferrer" hidden>💬 Pedir por WhatsApp</a>
+    </div>
+    <div class="promo-grid" id="promosGrid"></div>
+  </section>
 
   <section class="sec">
     <div class="card" style="display:flex;gap:24px;align-items:center;flex-wrap:wrap">
@@ -234,11 +252,14 @@
       </section>
 
       <section class="pane" id="p-soporte">
-        <h1>Soporte</h1>
+        <h1>Soporte y Pedidos</h1>
         <details><summary>¿Cómo gano puntos?</summary><p>Con cada compra de $10 o más sumas 1 punto. Muestra tu QR en caja.</p></details>
         <details><summary>¿Qué pasa al llegar a 10 puntos?</summary><p>Tu tarjeta queda completa y puedes elegir y canjear tu premio en cualquier local.</p></details>
         <details><summary>No me sumaron un punto</summary><p>Escríbenos con la fecha y el local de tu compra y lo revisamos.</p></details>
-        <div class="row"><a class="btn red" href="mailto:soporte@avicoladiloch.com">Escribir a soporte</a></div>
+        <div class="row">
+          <a class="btn wa-btn" id="supportWaBtn" href="#" target="_blank" rel="noopener noreferrer" hidden>💬 Escribir por WhatsApp</a>
+          <a class="btn red" id="supportMailBtn" href="mailto:soporte@avicoladiloch.com">✉️ Escribir a soporte</a>
+        </div>
       </section>
     </main>
   </div>
@@ -256,6 +277,7 @@
       <a href="#caja" data-a="caja" id="navCaja">🧾 Caja</a>
       <a href="#clientes" data-a="clientes" id="navClientes">👥 Clientes</a>
       <a href="#premios" data-a="premios" id="navPremios">🎁 Premios</a>
+      <a href="#sitio" data-a="sitio" id="navSitio">🌐 Sitio y Promos</a>
       <a href="#contabilidad" data-a="contabilidad" id="navContabilidad">📒 Contabilidad</a>
       <a href="#roles" data-a="roles" id="navRoles">🔑 Roles y Seguridad</a>
       <a href="#auditoria" data-a="auditoria" id="navAuditoria">🛡️ Auditoría</a>
@@ -378,6 +400,165 @@
           <input id="optIn" aria-label="Opciones de premio">
           <div class="row"><button class="btn red" type="submit">Guardar</button></div>
         </form>
+      </section>
+
+      <!-- SITIO WEB, PROMOCIONES, BANNER, WHATSAPP, SUCURSALES Y PRECIOS -->
+      <section class="pane" id="a-sitio">
+        <h1>Sitio Web, Promociones y Sucursales</h1>
+        <div class="msg err" id="sitioSchemaWarn"></div>
+
+        <div class="subtabs" id="sitioTabs">
+          <button type="button" class="on" data-sitio="promos">🔥 Promociones</button>
+          <button type="button" data-sitio="banner">📢 Banner y WhatsApp</button>
+          <button type="button" data-sitio="sucursales">📍 Horarios y Sucursales</button>
+          <button type="button" data-sitio="precios">💲 Precios internos</button>
+        </div>
+
+        <!-- SUBPESTAÑA 1: PROMOCIONES LLAMATIVAS CON IMAGEN -->
+        <div class="subpane on" id="sitio-promos">
+          <div class="grid2">
+            <form class="card" data-form="promo_save" id="promoForm">
+              <h3 id="promoFormTitle">Agregar nueva promoción</h3>
+              <p class="small" style="margin-top:0">Las promociones activas aparecen con diseño llamativo en el Inicio y permiten pedir en local o por WhatsApp.</p>
+              <input type="hidden" id="prId" value="0">
+              <input type="hidden" id="prImageUrl" value="">
+
+              <label for="prTitle">Título de la promoción</label>
+              <input id="prTitle" placeholder="Ej. Combo Fin de Semana: 2 Pollos + Cubeta" required maxlength="140">
+
+              <label for="prDesc">Descripción (qué incluye o vigencia)</label>
+              <textarea id="prDesc" rows="3" placeholder="Ej. Pollo fresco recién faenado. Pídelo en local o por WhatsApp." maxlength="400"></textarea>
+
+              <div class="grid2" style="gap:12px">
+                <div>
+                  <label for="prPrice">Precio promoción ($)</label>
+                  <input id="prPrice" type="number" step="0.01" min="0" placeholder="15.00" required>
+                </div>
+                <div>
+                  <label for="prOldPrice">Precio normal / Antes ($) <small>(opcional)</small></label>
+                  <input id="prOldPrice" type="number" step="0.01" min="0" placeholder="18.50">
+                </div>
+              </div>
+
+              <div class="grid2" style="gap:12px">
+                <div>
+                  <label for="prBadge">Etiqueta llamativa</label>
+                  <input id="prBadge" value="¡OFERTA!" placeholder="Ej. ¡OFERTA!, 2x1, COMBO" maxlength="40">
+                </div>
+                <div>
+                  <label for="prSort">Orden</label>
+                  <input id="prSort" type="number" min="0" value="0">
+                </div>
+              </div>
+
+              <label for="prFile">Imagen de la promoción (JPG, PNG o WebP · máx. 5 MB)</label>
+              <input id="prFile" type="file" accept="image/jpeg,image/png,image/webp">
+              <div class="promo-preview-box" id="prPreview" hidden>
+                <div class="promo-media promo-media-sm">
+                  <span class="promo-badge" id="prPreviewBadge">¡OFERTA!</span>
+                  <img id="prPreviewImg" alt="Vista previa de promoción" src="">
+                </div>
+                <button type="button" class="btn sm ghost" data-act="clear-promo-img" style="margin-top:8px">Quitar imagen</button>
+              </div>
+
+              <label class="check-inline" style="margin-top:14px">
+                <input id="prActive" type="checkbox" checked> Mostrar esta promoción en la página principal
+              </label>
+
+              <div class="row">
+                <button class="btn red" type="submit" id="promoSaveBtn">Guardar promoción</button>
+                <button class="btn ghost" type="button" data-act="promo-reset" id="promoCancelBtn" hidden>Cancelar edición</button>
+              </div>
+            </form>
+
+            <div class="card">
+              <h3>Promociones guardadas</h3>
+              <div id="adminPromosList" class="admin-promos-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBPESTAÑA 2: BANNER PROMOCIONAL Y WHATSAPP -->
+        <div class="subpane" id="sitio-banner">
+          <form class="card" data-form="site_settings" style="max-width:680px">
+            <h3>Banner promocional y contacto WhatsApp</h3>
+            <p class="small" style="margin-top:0">Activa una franja llamativa en la parte superior del Inicio y configura tu WhatsApp para recibir pedidos directos.</p>
+
+            <label class="check-inline" style="margin-top:10px">
+              <input id="setBannerOn" type="checkbox"> Activar banner promocional en el Inicio
+            </label>
+            <label for="setBannerText">Texto del banner promocional</label>
+            <input id="setBannerText" placeholder="Ej. 🔥 ¡Este sábado pollo fresco con promo especial! Pide por WhatsApp o visítanos." maxlength="240">
+
+            <hr class="sep">
+
+            <label for="setWaNumber">Número de WhatsApp para pedidos (con código de país, sin +)</label>
+            <input id="setWaNumber" inputmode="numeric" placeholder="Ej. 593991234567" maxlength="15">
+            <p class="small" style="margin-top:4px">Para Ecuador escribe <code>593</code> seguido del número sin el 0 inicial (ej. <code>593987654321</code>). Si lo dejas vacío, el botón de WhatsApp se oculta.</p>
+
+            <label for="setWaMsg">Mensaje predeterminado de WhatsApp</label>
+            <input id="setWaMsg" placeholder="Hola Avícola Diloch, quiero hacer un pedido." maxlength="240">
+
+            <label for="setSupportEmail">Correo de soporte al cliente</label>
+            <input id="setSupportEmail" type="email" placeholder="soporte@avicoladiloch.com" maxlength="140">
+
+            <div class="row"><button class="btn red" type="submit">Guardar configuración</button></div>
+          </form>
+        </div>
+
+        <!-- SUBPESTAÑA 3: HORARIOS Y NUEVAS SUCURSALES -->
+        <div class="subpane" id="sitio-sucursales">
+          <h2>Editar horario de atención</h2>
+          <p class="small" style="margin-top:0">Usa el símbolo <code>·</code> si quieres separar el horario en dos líneas (ej. <code>Lun a Vie 7:00 a.m. – 6:30 p.m. · Sáb 7:00 a.m. – 6:00 p.m.</code>).</p>
+          <div class="grid" id="branchSchedulesWrap"></div>
+
+          <form class="card" data-form="branch_create" style="max-width:640px;margin-top:24px">
+            <h3>Agregar nueva sucursal</h3>
+            <label for="nbName">Nombre del local</label>
+            <input id="nbName" placeholder="Ej. Sucursal Alborada" required maxlength="100">
+            <label for="nbAddr">Dirección</label>
+            <input id="nbAddr" placeholder="Ej. Av. Rodolfo Baquerizo Nazur, Guayaquil" required maxlength="200">
+            <label for="nbSched">Horario de atención</label>
+            <input id="nbSched" placeholder="Ej. Lun a Sáb 7:00 a.m. – 6:30 p.m." required maxlength="120">
+            <label for="nbMaps">Enlace de Google Maps <small>(opcional)</small></label>
+            <input id="nbMaps" type="url" placeholder="https://maps.app.goo.gl/..." maxlength="255">
+            <div class="row"><button class="btn red" type="submit">➕ Agregar sucursal</button></div>
+          </form>
+        </div>
+
+        <!-- SUBPESTAÑA 4: PRECIOS INTERNOS (SIN CATÁLOGO PÚBLICO) -->
+        <div class="subpane" id="sitio-precios">
+          <div class="grid2">
+            <form class="card" data-form="product_save" id="prodForm">
+              <h3 id="prodFormTitle">Agregar producto (uso interno)</h3>
+              <p class="small" style="margin-top:0">Estos productos y precios son para control interno del negocio; <b>no</b> se muestran como tienda o catálogo en la web pública.</p>
+              <input type="hidden" id="pdId" value="0">
+              <label for="pdSku">Código / SKU <small>(opcional)</small></label>
+              <input id="pdSku" placeholder="Ej. POLLO-ENT" maxlength="32">
+              <label for="pdName">Nombre del producto</label>
+              <input id="pdName" placeholder="Ej. Pollo entero fresco" required maxlength="120">
+              <label for="pdPrice">Precio referencial ($)</label>
+              <input id="pdPrice" type="number" step="0.01" min="0.01" required placeholder="12.50">
+              <label class="check-inline" style="margin-top:12px">
+                <input id="pdActive" type="checkbox" checked> Producto activo
+              </label>
+              <div class="row">
+                <button class="btn red" type="submit">Guardar precio</button>
+                <button class="btn ghost" type="button" data-act="prod-reset" id="prodCancelBtn" hidden>Cancelar edición</button>
+              </div>
+            </form>
+
+            <div class="card">
+              <h3>Lista interna de precios</h3>
+              <div class="wrap">
+                <table>
+                  <thead><tr><th>SKU</th><th>Producto</th><th>Precio</th><th>Estado</th><th></th></tr></thead>
+                  <tbody id="adminProductsTb"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- CONTABILIDAD -->
@@ -538,7 +719,7 @@
         <h2 style="margin-top:28px">Roles definidos en el sistema</h2>
         <div class="wrap">
           <table>
-            <thead><tr><th>Código</th><th>Nombre</th><th>Descripción</th><th>Permisos</th></tr></thead>
+            <thead><tr><th>Código</th><th>Nombre</th><th>Descripción</th><th>Permisos</th><th>Acciones</th></tr></thead>
             <tbody id="rolesTb"></tbody>
           </table>
         </div>
@@ -546,7 +727,7 @@
         <h2 style="margin-top:28px">Equipo interno</h2>
         <div class="wrap">
           <table>
-            <thead><tr><th>Nombre</th><th>Correo</th><th>Rol actual</th><th>Sucursal</th><th>Cambiar rol</th></tr></thead>
+            <thead><tr><th>Nombre / Correo</th><th>Rol</th><th>Sucursal</th><th>Estado</th><th>Acciones</th></tr></thead>
             <tbody id="staffTb"></tbody>
           </table>
         </div>
@@ -625,6 +806,10 @@
     <div id="invModalBody"></div>
   </div>
 </div>
+
+<a class="wa-float" id="waFloatBtn" href="#" target="_blank" rel="noopener noreferrer" aria-label="Pedir por WhatsApp" hidden>
+  <span>💬</span> Pedir por WhatsApp
+</a>
 
 <div class="toast" id="toast"></div>
 

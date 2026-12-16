@@ -60,6 +60,7 @@ jobs:
             **/.git*
             **/.git*/**
             api/config.php
+            uploads/promos/**
             **/.env*
             **/.DS_Store
             **/Thumbs.db

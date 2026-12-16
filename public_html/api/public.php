@@ -19,10 +19,26 @@ try {
         'SELECT id, sku, name, unit_price_cents FROM products WHERE is_active = 1 ORDER BY id ASC'
     )->fetchAll();
 
+    $siteSettings = load_site_settings($pdo);
+
+    $promotions = [];
+    try {
+        $promotions = $pdo->query(
+            'SELECT id, title, description, price_cents, original_price_cents, badge_text, image_url, sort_order
+             FROM promotions
+             WHERE is_active = 1
+             ORDER BY sort_order ASC, id DESC'
+        )->fetchAll();
+    } catch (Throwable) {
+        $promotions = [];
+    }
+
     json_response(200, [
         'branches' => $branches,
         'rewardOptions' => $options,
         'products' => $products,
+        'siteSettings' => $siteSettings,
+        'promotions' => $promotions,
         'pointsPerCard' => (int)($cfg['points_per_card'] ?? 10),
         'minPurchaseDollars' => ((int)($cfg['min_purchase_for_point_cents'] ?? 1000)) / 100,
     ]);

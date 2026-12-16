@@ -217,7 +217,7 @@ footer { background: var(--ink); color: var(--bg); padding: 26px 5vw; text-align
   box-shadow: 8px 8px 0 var(--red);
 }
 label { display: block; font-weight: 800; margin: 12px 0 5px; }
-input, select {
+input, select, textarea {
   width: 100%;
   font: inherit;
   padding: .65em .85em;
@@ -226,6 +226,8 @@ input, select {
   background: var(--bg);
   color: var(--ink);
 }
+textarea { resize: vertical; }
+hr.sep { border: 0; border-top: 2px dashed var(--line); margin: 20px 0; }
 .small { font-size: .92rem; color: var(--mute); margin-top: 14px; }
 .msg {
   display: none;
@@ -479,6 +481,195 @@ summary { font-weight: 800; cursor: pointer; }
   margin-bottom: 12px;
 }
 
+/* Banner promocional, Promociones llamativas y WhatsApp */
+.promo-banner {
+  background: linear-gradient(90deg, var(--yellow) 0%, #FFE07A 100%);
+  color: #3A1410;
+  border-bottom: 3px solid var(--ink);
+  padding: 10px 5vw;
+  font-weight: 800;
+}
+.promo-banner[hidden] { display: none; }
+.promo-banner-inner {
+  max-width: 1180px;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  text-align: center;
+}
+
+.wa-btn {
+  background: #1E9E4A !important;
+  color: #fff !important;
+}
+.wa-btn:hover { background: #17823C !important; }
+.wa-float {
+  position: fixed;
+  right: 18px;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: .75em 1.25em;
+  border-radius: 999px;
+  background: #1E9E4A;
+  color: #fff;
+  font-weight: 800;
+  text-decoration: none;
+  border: 3px solid var(--ink);
+  box-shadow: 0 12px 26px rgba(30, 158, 74, .35), 4px 4px 0 var(--ink);
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.wa-float[hidden] { display: none; }
+.wa-float:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 32px rgba(30, 158, 74, .45), 6px 6px 0 var(--ink);
+}
+
+.promos-sec[hidden] { display: none; }
+.promos-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+.promo-kicker {
+  display: inline-block;
+  background: var(--red);
+  color: #fff;
+  font-weight: 800;
+  font-size: .82rem;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  padding: .25em .85em;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  margin-bottom: 8px;
+}
+.promo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 28px;
+}
+.promo-card {
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 22px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 16px 32px rgba(58, 20, 16, .16), 7px 7px 0 var(--ink);
+  transition: transform .22s ease, box-shadow .22s ease;
+}
+.promo-card:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 24px 44px rgba(58, 20, 16, .24), 9px 9px 0 var(--red);
+}
+.promo-media {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 3px solid var(--ink);
+  background: linear-gradient(135deg, #FFF0C2 0%, #FFD670 100%);
+  aspect-ratio: 16 / 10;
+  box-shadow:
+    0 20px 36px -10px rgba(58, 20, 16, .5),
+    0 10px 20px -6px rgba(200, 16, 46, .32),
+    6px 6px 0 var(--red);
+}
+.promo-media-sm { max-width: 340px; margin-top: 12px; }
+.promo-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform .3s ease;
+}
+.promo-card:hover .promo-media img { transform: scale(1.04); }
+.promo-media-placeholder {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-size: 3rem;
+}
+.promo-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  background: var(--yellow);
+  color: #3A1410;
+  font-weight: 800;
+  font-size: .82rem;
+  text-transform: uppercase;
+  padding: .3em .85em;
+  border-radius: 999px;
+  border: 2.5px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.promo-body { display: flex; flex-direction: column; flex: 1; }
+.promo-body h3 { margin: 2px 0 6px; font-size: 1.32rem; }
+.promo-body p { margin: 0 0 12px; color: var(--mute); flex: 1; }
+.promo-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.promo-price {
+  font: 400 1.8rem "Alfa Slab One", serif;
+  color: var(--red);
+  line-height: 1;
+}
+.promo-old {
+  font-weight: 800;
+  color: var(--mute);
+  text-decoration: line-through;
+  font-size: 1rem;
+}
+.promo-note {
+  font-size: .85rem;
+  font-weight: 700;
+  color: var(--mute);
+  margin: 0;
+}
+
+.admin-promos-list { display: grid; gap: 14px; }
+.admin-promo-item {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 14px;
+  align-items: center;
+  background: var(--bg);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  padding: 12px;
+}
+.admin-promo-thumb {
+  width: 96px;
+  height: 72px;
+  border-radius: 12px;
+  border: 2px solid var(--ink);
+  object-fit: cover;
+  box-shadow: 4px 4px 0 var(--red);
+  background: #FFF0C2;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.admin-promo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.staff-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
 @media (max-width: 820px) {
   .hero, .band ul { grid-template-columns: 1fr; }
   .app { grid-template-columns: 1fr; }
@@ -497,7 +688,7 @@ summary { font-weight: 800; cursor: pointer; }
 }
 
 @media print {
-  .side, .subtabs, .filters, .btn, .toast, #optsForm, #reconcileRow { display: none !important; }
+  .side, .subtabs, .filters, .btn, .toast, .wa-float, #optsForm, #reconcileRow { display: none !important; }
   .app { display: block; }
   .main { max-width: 100%; padding: 0; }
   body { background: #fff; color: #000; }

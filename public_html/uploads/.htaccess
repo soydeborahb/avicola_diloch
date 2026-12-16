@@ -1,0 +1,19 @@
+# Seguridad en carpeta de imágenes subidas: deshabilitar listado y ejecución de scripts
+Options -Indexes
+
+<FilesMatch "\.(php|phtml|php[0-9]|phar|cgi|pl|py|sh|exe|html|htm|svg)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+<IfModule mod_php.c>
+  php_flag engine off
+</IfModule>
+<IfModule mod_php8.c>
+  php_flag engine off
+</IfModule>

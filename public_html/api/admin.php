@@ -4,10 +4,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/_sri_xml.php';
 
-verify_same_origin();
-
 $action = (string)($_GET['action'] ?? 'overview');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+verify_same_origin($method === 'POST' && $action === 'promo_upload');
 $pdo = db();
 $cfg = load_config();
 $minPurchaseCents = (int)($cfg['min_purchase_for_point_cents'] ?? 1000);
@@ -122,19 +121,19 @@ if ($method === 'GET' && $action === 'overview') {
 
     $allClients = $pdo->query(
         'SELECT w.id AS walletId, w.account_code AS accountCode, w.current_balance AS points, w.status AS walletStatus,
-                u.full_name AS fullName, COALESCE(u.phone, "") AS phone, u.email,
+                u.id AS userId, u.full_name AS fullName, COALESCE(u.phone, "") AS phone, COALESCE(u.tax_id, "") AS taxId, u.email,
                 COUNT(p.id) AS purchaseCount, COALESCE(SUM(p.amount_cents), 0) AS totalSpentCents,
                 (SELECT r.reward_title FROM redemptions r WHERE r.wallet_id = w.id AND r.status = "PENDING_PICKUP" LIMIT 1) AS pendingRewardTitle
          FROM wallet_accounts w
          INNER JOIN users u ON u.id = w.user_id
          LEFT JOIN purchases p ON p.wallet_id = w.id
          WHERE u.role = "CUSTOMER"
-         GROUP BY w.id, w.account_code, w.current_balance, w.status, u.full_name, u.phone, u.email
+         GROUP BY w.id, w.account_code, w.current_balance, w.status, u.id, u.full_name, u.phone, u.tax_id, u.email
          ORDER BY w.id ASC'
     )->fetchAll();
 
     $filteredClients = $q === '' ? $allClients : array_values(array_filter($allClients, static function (array $c) use ($q): bool {
-        $hay = strtolower($c['fullName'] . ' ' . $c['email'] . ' ' . $c['phone'] . ' ' . $c['accountCode']);
+        $hay = strtolower($c['fullName'] . ' ' . $c['email'] . ' ' . $c['phone'] . ' ' . $c['taxId'] . ' ' . $c['accountCode']);
         return strpos($hay, $q) !== false;
     }));
 
@@ -213,7 +212,7 @@ if ($method === 'GET' && $action === 'client') {
 
     $st = $pdo->prepare(
         'SELECT w.id AS walletId, w.account_code AS accountCode, w.current_balance AS points, w.status,
-                u.id AS userId, u.full_name AS fullName, u.phone, u.email
+                u.id AS userId, u.full_name AS fullName, u.phone, u.tax_id AS taxId, u.email
          FROM wallet_accounts w
          INNER JOIN users u ON u.id = w.user_id
          WHERE w.account_code = ?
@@ -266,12 +265,14 @@ if ($method === 'GET' && $action === 'client') {
 
     json_response(200, [
         'client' => [
+            'userId' => (int)$client['userId'],
             'walletId' => $walletId,
             'accountCode' => $client['accountCode'],
             'points' => (int)$client['points'],
             'status' => $client['status'],
             'fullName' => $client['fullName'],
             'phone' => $client['phone'] ?? '',
+            'taxId' => $client['taxId'] ?? '',
             'email' => $client['email'],
             'totalSpentCents' => $totalSpent,
             'pendingRedemption' => $pending,
@@ -279,6 +280,71 @@ if ($method === 'GET' && $action === 'client') {
         ],
         'purchases' => $purchases,
     ]);
+}
+
+if ($method === 'PUT' && $action === 'client_update') {
+    $actor = require_permission('clientes.editar');
+    $body = read_json_body();
+
+    $userId = (int)($body['userId'] ?? 0);
+    $fullName = trim((string)($body['fullName'] ?? ''));
+    $phone = trim((string)($body['phone'] ?? ''));
+    $taxId = preg_replace('/\D+/', '', trim((string)($body['taxId'] ?? ''))) ?? '';
+    $email = strtolower(trim((string)($body['email'] ?? '')));
+
+    if ($userId <= 0 || mb_strlen($fullName) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        json_error(400, 'Nombre válido y correo electrónico son obligatorios.');
+    }
+    if ($taxId !== '' && (strlen($taxId) < 10 || strlen($taxId) > 13)) {
+        json_error(400, 'La Cédula o RUC debe tener entre 10 y 13 dígitos.');
+    }
+
+    $st = $pdo->prepare('SELECT id, full_name, phone, tax_id, email, role FROM users WHERE id = ? LIMIT 1');
+    $st->execute([$userId]);
+    $target = $st->fetch();
+    if (!$target || (string)$target['role'] !== 'CUSTOMER') {
+        json_error(404, 'Cliente no encontrado.');
+    }
+
+    $dup = $pdo->prepare('SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1');
+    $dup->execute([$email, $userId]);
+    if ($dup->fetch()) {
+        json_error(409, 'Ese correo ya está registrado en otra cuenta.');
+    }
+
+    $pdo->prepare('UPDATE users SET full_name = ?, phone = ?, tax_id = ?, email = ? WHERE id = ? AND role = "CUSTOMER"')
+        ->execute([
+            mb_substr($fullName, 0, 140),
+            $phone !== '' ? mb_substr($phone, 0, 30) : null,
+            $taxId !== '' ? $taxId : null,
+            mb_substr($email, 0, 190),
+            $userId,
+        ]);
+
+    write_audit_log(
+        $actor['id'],
+        'CLIENT_PROFILE_UPDATED',
+        'USER',
+        (string)$userId,
+        [
+            'before' => [
+                'fullName' => $target['full_name'],
+                'phone' => $target['phone'],
+                'taxId' => $target['tax_id'],
+                'email' => $target['email'],
+            ],
+            'after' => [
+                'fullName' => $fullName,
+                'phone' => $phone,
+                'taxId' => $taxId,
+                'email' => $email,
+            ],
+        ],
+        'ADMIN',
+        "Actualizó datos básicos del cliente #{$userId} ({$email})"
+    );
+
+    json_response(200, ['ok' => true]);
 }
 
 if ($method === 'POST' && $action === 'import_xml') {
@@ -700,17 +766,55 @@ if ($action === 'roles') {
         $actor = require_permission('roles.gestionar');
         $body = read_json_body();
         $code = strtoupper(trim((string)($body['code'] ?? '')));
+        $name = isset($body['name']) ? trim((string)$body['name']) : null;
+        $description = isset($body['description']) ? trim((string)$body['description']) : null;
         $permissions = $body['permissions'] ?? [];
-        if ($code === 'ADMIN') {
-            json_error(400, 'El rol ADMIN conserva todos los permisos.');
+        if ($code === 'ADMIN' || $code === 'CUSTOMER') {
+            json_error(400, 'Este rol del sistema no se puede modificar así.');
         }
         if (!is_array($permissions) || count($permissions) === 0) {
             json_error(400, 'Selecciona al menos un permiso.');
         }
 
+        $chk = $pdo->prepare('SELECT id, name, description FROM roles WHERE code = ? LIMIT 1');
+        $chk->execute([$code]);
+        $existing = $chk->fetch();
+        if (!$existing) {
+            json_error(404, 'Rol no encontrado.');
+        }
+
         $cleanPerms = array_values(array_unique(array_map('strval', $permissions)));
-        $pdo->prepare('UPDATE roles SET permissions = ? WHERE code = ?')->execute([json_encode($cleanPerms), $code]);
-        write_audit_log($actor['id'], 'ROLE_UPDATED', 'ROLE', $code, ['permissions' => $cleanPerms], 'ADMIN', "Actualizó permisos del rol {$code}");
+        $newName = ($name !== null && mb_strlen($name) >= 2) ? mb_substr($name, 0, 100) : (string)$existing['name'];
+        $newDesc = $description !== null ? mb_substr($description, 0, 255) : (string)$existing['description'];
+        $pdo->prepare('UPDATE roles SET name = ?, description = ?, permissions = ? WHERE code = ?')
+            ->execute([$newName, $newDesc, json_encode($cleanPerms), $code]);
+        write_audit_log($actor['id'], 'ROLE_UPDATED', 'ROLE', $code, ['name' => $newName, 'permissions' => $cleanPerms], 'ADMIN', "Actualizó rol {$code}");
+        json_response(200, ['ok' => true]);
+    }
+
+    if ($method === 'DELETE') {
+        $actor = require_permission('roles.gestionar');
+        $body = read_json_body();
+        $code = strtoupper(trim((string)($body['code'] ?? ($_GET['code'] ?? ''))));
+        if ($code === '') {
+            json_error(400, 'Código de rol requerido.');
+        }
+        $chk = $pdo->prepare('SELECT id, name, is_system FROM roles WHERE code = ? LIMIT 1');
+        $chk->execute([$code]);
+        $roleRow = $chk->fetch();
+        if (!$roleRow) {
+            json_error(404, 'Rol no encontrado.');
+        }
+        if ((int)$roleRow['is_system'] === 1) {
+            json_error(400, 'No se puede eliminar un rol base del sistema.');
+        }
+        $inUse = $pdo->prepare('SELECT COUNT(*) FROM users WHERE role = ?');
+        $inUse->execute([$code]);
+        if ((int)$inUse->fetchColumn() > 0) {
+            json_error(409, 'Hay usuarios asignados a este rol. Cámbiales el rol antes de eliminarlo.');
+        }
+        $pdo->prepare('DELETE FROM roles WHERE code = ? AND is_system = 0')->execute([$code]);
+        write_audit_log($actor['id'], 'ROLE_DELETED', 'ROLE', $code, ['name' => $roleRow['name']], 'SECURITY', "Eliminó rol personalizado {$code}");
         json_response(200, ['ok' => true]);
     }
 }
@@ -755,11 +859,97 @@ if ($action === 'staff_role' && $method === 'PUT') {
     $body = read_json_body();
     $userId = (int)($body['userId'] ?? 0);
     $roleCode = strtoupper(trim((string)($body['role'] ?? '')));
-    if ($userId <= 0 || $roleCode === '' || $userId === $actor['id']) {
+    if ($userId <= 0 || $roleCode === '' || $roleCode === 'CUSTOMER' || $userId === $actor['id']) {
         json_error(400, 'Operación inválida sobre usuario.');
     }
-    $pdo->prepare('UPDATE users SET role = ? WHERE id = ?')->execute([$roleCode, $userId]);
+    $rChk = $pdo->prepare('SELECT code FROM roles WHERE code = ? LIMIT 1');
+    $rChk->execute([$roleCode]);
+    if (!$rChk->fetch()) {
+        json_error(404, 'El rol seleccionado no existe.');
+    }
+    $pdo->prepare('UPDATE users SET role = ? WHERE id = ? AND role <> "CUSTOMER"')->execute([$roleCode, $userId]);
     write_audit_log($actor['id'], 'USER_ROLE_CHANGED', 'USER', (string)$userId, ['newRole' => $roleCode], 'SECURITY', "Cambió rol de usuario #{$userId} a {$roleCode}");
+    json_response(200, ['ok' => true]);
+}
+
+if ($action === 'staff_update' && $method === 'PUT') {
+    $actor = require_permission('usuarios.gestionar');
+    $body = read_json_body();
+    $userId = (int)($body['userId'] ?? 0);
+    if ($userId <= 0) {
+        json_error(400, 'Usuario inválido.');
+    }
+
+    $st = $pdo->prepare('SELECT id, email, role, branch_id, is_active FROM users WHERE id = ? AND role <> "CUSTOMER" LIMIT 1');
+    $st->execute([$userId]);
+    $target = $st->fetch();
+    if (!$target) {
+        json_error(404, 'Usuario interno no encontrado.');
+    }
+
+    $newRole = isset($body['role']) ? strtoupper(trim((string)$body['role'])) : (string)$target['role'];
+    $newBranchId = array_key_exists('branchId', $body)
+        ? ((int)$body['branchId'] > 0 ? (int)$body['branchId'] : null)
+        : ($target['branch_id'] !== null ? (int)$target['branch_id'] : null);
+    $newActive = array_key_exists('isActive', $body) ? ((bool)$body['isActive'] ? 1 : 0) : (int)$target['is_active'];
+    $newPassword = isset($body['newPassword']) ? (string)$body['newPassword'] : '';
+
+    if ($userId === $actor['id']) {
+        if ($newActive === 0 || $newRole !== (string)$target['role']) {
+            json_error(400, 'No puedes cambiar tu propio rol ni desactivar tu propia cuenta.');
+        }
+    }
+
+    if ($newRole === '' || $newRole === 'CUSTOMER') {
+        json_error(400, 'Rol inválido para usuario interno.');
+    }
+    $rChk = $pdo->prepare('SELECT code FROM roles WHERE code = ? LIMIT 1');
+    $rChk->execute([$newRole]);
+    if (!$rChk->fetch()) {
+        json_error(404, 'El rol seleccionado no existe.');
+    }
+    if ($newBranchId !== null) {
+        $bChk = $pdo->prepare('SELECT id FROM branches WHERE id = ? LIMIT 1');
+        $bChk->execute([$newBranchId]);
+        if (!$bChk->fetch()) {
+            json_error(404, 'La sucursal seleccionada no existe.');
+        }
+    }
+    if ($newPassword !== '' && strlen($newPassword) < 6) {
+        json_error(400, 'La nueva contraseña debe tener al menos 6 caracteres.');
+    }
+
+    if ($newPassword !== '') {
+        $hash = password_hash($newPassword, PASSWORD_DEFAULT);
+        $pdo->prepare('UPDATE users SET role = ?, branch_id = ?, is_active = ?, password_hash = ? WHERE id = ?')
+            ->execute([$newRole, $newBranchId, $newActive, $hash, $userId]);
+    } else {
+        $pdo->prepare('UPDATE users SET role = ?, branch_id = ?, is_active = ? WHERE id = ?')
+            ->execute([$newRole, $newBranchId, $newActive, $userId]);
+    }
+
+    // Revocar sesiones activas inmediatamente al desactivar o restablecer contraseña
+    if ($newActive === 0 || $newPassword !== '') {
+        $pdo->prepare('UPDATE user_sessions SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND revoked_at IS NULL')
+            ->execute([$userId]);
+    }
+
+    write_audit_log(
+        $actor['id'],
+        'STAFF_USER_UPDATED',
+        'USER',
+        (string)$userId,
+        [
+            'email' => $target['email'],
+            'role' => $newRole,
+            'branchId' => $newBranchId,
+            'isActive' => (bool)$newActive,
+            'passwordReset' => $newPassword !== '',
+        ],
+        'SECURITY',
+        "Actualizó usuario interno {$target['email']} (rol={$newRole}, activo={$newActive})" . ($newPassword !== '' ? ' + clave restablecida' : '')
+    );
+
     json_response(200, ['ok' => true]);
 }
 
@@ -924,6 +1114,360 @@ if ($method === 'POST' && $action === 'reconcile') {
             'status' => $status,
         ],
     ]);
+}
+
+/* ---------- GESTIÓN DEL SITIO: BANNER, WHATSAPP, PROMOS, SUCURSALES Y PRECIOS ---------- */
+if ($method === 'GET' && $action === 'site_config') {
+    require_permission('sitio.gestionar');
+    $schemaMissing = false;
+    $siteSettings = default_site_settings();
+    $promotions = [];
+
+    try {
+        $rows = $pdo->query('SELECT setting_key, setting_value FROM site_settings')->fetchAll();
+        foreach ($rows as $row) {
+            $k = (string)($row['setting_key'] ?? '');
+            if (array_key_exists($k, $siteSettings)) {
+                $siteSettings[$k] = (string)($row['setting_value'] ?? '');
+            }
+        }
+        $promotions = $pdo->query(
+            'SELECT id, title, description, price_cents, original_price_cents, badge_text, image_url, sort_order, is_active, created_at
+             FROM promotions
+             ORDER BY sort_order ASC, id DESC'
+        )->fetchAll();
+    } catch (Throwable) {
+        $schemaMissing = true;
+    }
+
+    $branches = $pdo->query('SELECT id, code, name, address, schedule, maps_url, is_active FROM branches ORDER BY id ASC')->fetchAll();
+    $products = [];
+    try {
+        $products = $pdo->query('SELECT id, sku, name, unit_price_cents, is_active FROM products ORDER BY id ASC')->fetchAll();
+    } catch (Throwable) {
+        $products = [];
+    }
+
+    json_response(200, [
+        'schemaMissing' => $schemaMissing,
+        'siteSettings' => $siteSettings,
+        'promotions' => $promotions,
+        'branches' => $branches,
+        'products' => $products,
+    ]);
+}
+
+if ($method === 'PUT' && $action === 'site_settings') {
+    $actor = require_permission('sitio.gestionar');
+    $body = read_json_body();
+
+    $bannerEnabled = !empty($body['promo_banner_enabled']) && $body['promo_banner_enabled'] !== '0' ? '1' : '0';
+    $bannerText = mb_substr(trim((string)($body['promo_banner_text'] ?? '')), 0, 240);
+    $whatsappNumber = preg_replace('/\D+/', '', trim((string)($body['whatsapp_number'] ?? ''))) ?? '';
+    $whatsappMessage = mb_substr(trim((string)($body['whatsapp_message'] ?? 'Hola Avícola Diloch, quiero hacer un pedido.')), 0, 240);
+    $supportEmail = strtolower(trim((string)($body['support_email'] ?? '')));
+
+    if ($whatsappNumber !== '' && (strlen($whatsappNumber) < 8 || strlen($whatsappNumber) > 15)) {
+        json_error(400, 'El número de WhatsApp debe incluir código de país (ej. 593991234567).');
+    }
+    if ($supportEmail !== '' && !filter_var($supportEmail, FILTER_VALIDATE_EMAIL)) {
+        json_error(400, 'El correo de soporte no es válido.');
+    }
+
+    $pairs = [
+        'promo_banner_enabled' => $bannerEnabled,
+        'promo_banner_text' => $bannerText,
+        'whatsapp_number' => $whatsappNumber,
+        'whatsapp_message' => $whatsappMessage !== '' ? $whatsappMessage : 'Hola Avícola Diloch, quiero hacer un pedido.',
+        'support_email' => $supportEmail !== '' ? $supportEmail : 'soporte@avicoladiloch.com',
+    ];
+
+    try {
+        $st = $pdo->prepare(
+            'INSERT INTO site_settings (setting_key, setting_value, updated_by_user_id)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by_user_id = VALUES(updated_by_user_id)'
+        );
+        foreach ($pairs as $k => $v) {
+            $st->execute([$k, $v, $actor['id']]);
+        }
+    } catch (Throwable) {
+        json_error(500, 'Ejecuta primero database/003_admin_cms_promos.sql en phpMyAdmin.');
+    }
+
+    write_audit_log($actor['id'], 'SITE_SETTINGS_UPDATED', 'SITE_SETTINGS', 'GLOBAL', $pairs, 'ADMIN', 'Actualizó banner promocional y contacto WhatsApp/Soporte');
+    json_response(200, ['ok' => true, 'siteSettings' => $pairs]);
+}
+
+if ($method === 'PUT' && $action === 'branch_schedule') {
+    $actor = require_permission('sitio.gestionar');
+    $body = read_json_body();
+    $branchId = (int)($body['branchId'] ?? 0);
+    $schedule = mb_substr(trim((string)($body['schedule'] ?? '')), 0, 120);
+
+    if ($branchId <= 0 || mb_strlen($schedule) < 3) {
+        json_error(400, 'Sucursal y horario de atención son obligatorios.');
+    }
+
+    $chk = $pdo->prepare('SELECT id, name, schedule FROM branches WHERE id = ? LIMIT 1');
+    $chk->execute([$branchId]);
+    $branch = $chk->fetch();
+    if (!$branch) {
+        json_error(404, 'Sucursal no encontrada.');
+    }
+
+    $pdo->prepare('UPDATE branches SET schedule = ? WHERE id = ?')->execute([$schedule, $branchId]);
+    write_audit_log(
+        $actor['id'],
+        'BRANCH_SCHEDULE_UPDATED',
+        'BRANCH',
+        (string)$branchId,
+        ['branch' => $branch['name'], 'before' => $branch['schedule'], 'after' => $schedule],
+        'ADMIN',
+        "Actualizó horario de {$branch['name']}: {$schedule}",
+        $branchId
+    );
+    json_response(200, ['ok' => true]);
+}
+
+if ($method === 'POST' && $action === 'branch_create') {
+    $actor = require_permission('sitio.gestionar');
+    $body = read_json_body();
+    $name = mb_substr(trim((string)($body['name'] ?? '')), 0, 100);
+    $address = mb_substr(trim((string)($body['address'] ?? '')), 0, 200);
+    $schedule = mb_substr(trim((string)($body['schedule'] ?? '')), 0, 120);
+    $mapsUrl = mb_substr(trim((string)($body['mapsUrl'] ?? '')), 0, 255);
+
+    if (mb_strlen($name) < 2 || mb_strlen($address) < 4 || mb_strlen($schedule) < 3) {
+        json_error(400, 'Nombre, dirección y horario de la nueva sucursal son obligatorios.');
+    }
+    if ($mapsUrl !== '' && !preg_match('#^https://(maps\.app\.goo\.gl/|(www\.)?google\.com/maps)#i', $mapsUrl)) {
+        json_error(400, 'El enlace de Google Maps debe empezar con https://maps.app.goo.gl/ o https://www.google.com/maps.');
+    }
+
+    $ascii = function_exists('iconv') ? (@iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $name) ?: $name) : $name;
+    $slug = strtoupper(preg_replace('/[^A-Za-z0-9]+/', '_', $ascii) ?? 'SUCURSAL');
+    $slug = trim($slug, '_');
+    if ($slug === '') {
+        $slug = 'SUCURSAL';
+    }
+    $code = substr($slug, 0, 24);
+    $suffix = 1;
+    $chk = $pdo->prepare('SELECT id FROM branches WHERE code = ? LIMIT 1');
+    while (true) {
+        $chk->execute([$code]);
+        if (!$chk->fetch()) {
+            break;
+        }
+        $suffix++;
+        $code = substr($slug, 0, 20) . '_' . $suffix;
+    }
+
+    $ins = $pdo->prepare(
+        'INSERT INTO branches (code, name, address, schedule, maps_url, allowed_ips, is_active)
+         VALUES (?, ?, ?, ?, ?, "", 1)'
+    );
+    $ins->execute([$code, $name, $address, $schedule, $mapsUrl]);
+    $newId = (int)$pdo->lastInsertId();
+
+    write_audit_log(
+        $actor['id'],
+        'BRANCH_CREATED',
+        'BRANCH',
+        (string)$newId,
+        ['code' => $code, 'name' => $name, 'address' => $address, 'schedule' => $schedule],
+        'ADMIN',
+        "Agregó nueva sucursal: {$name}",
+        $newId
+    );
+    json_response(201, ['ok' => true, 'id' => $newId, 'code' => $code]);
+}
+
+if ($method === 'POST' && $action === 'promo_upload') {
+    $actor = require_permission('sitio.gestionar');
+
+    if (!isset($_FILES['image']) || !is_array($_FILES['image'])) {
+        json_error(400, 'Selecciona una imagen para subir.');
+    }
+    $file = $_FILES['image'];
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        json_error(400, 'Error al subir la imagen. Intenta con otro archivo (máx. 5 MB).');
+    }
+    $size = (int)($file['size'] ?? 0);
+    if ($size <= 0 || $size > 5 * 1024 * 1024) {
+        json_error(400, 'La imagen debe pesar máximo 5 MB.');
+    }
+
+    $tmpPath = (string)($file['tmp_name'] ?? '');
+    if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+        json_error(400, 'Archivo subido inválido.');
+    }
+
+    $imgInfo = @getimagesize($tmpPath);
+    if ($imgInfo === false || empty($imgInfo['mime'])) {
+        json_error(400, 'Solo se permiten imágenes JPG, PNG o WebP válidas.');
+    }
+    $mime = (string)$imgInfo['mime'];
+    if (class_exists('finfo')) {
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $detectedMime = (string)$finfo->file($tmpPath);
+        if ($detectedMime !== '' && $detectedMime !== $mime) {
+            json_error(400, 'El archivo no coincide con un formato de imagen válido.');
+        }
+    }
+    $allowed = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+    ];
+    if (!isset($allowed[$mime])) {
+        json_error(400, 'Solo se permiten imágenes JPG, PNG o WebP.');
+    }
+
+    $destDir = __DIR__ . '/../uploads/promos';
+    if (!is_dir($destDir) && !@mkdir($destDir, 0755, true)) {
+        json_error(500, 'No se pudo preparar la carpeta de imágenes en el servidor.');
+    }
+
+    $fileName = 'promo_' . bin2hex(random_bytes(12)) . '.' . $allowed[$mime];
+    $destPath = $destDir . '/' . $fileName;
+    if (!move_uploaded_file($tmpPath, $destPath)) {
+        json_error(500, 'No se pudo guardar la imagen en el servidor.');
+    }
+
+    $imageUrl = 'uploads/promos/' . $fileName;
+    write_audit_log($actor['id'], 'PROMO_IMAGE_UPLOADED', 'PROMOTION', $fileName, ['mime' => $mime, 'size' => $size], 'ADMIN', "Subió imagen de promoción {$fileName}");
+    json_response(201, ['ok' => true, 'imageUrl' => $imageUrl]);
+}
+
+if ($method === 'POST' && $action === 'promo_save') {
+    $actor = require_permission('sitio.gestionar');
+    $body = read_json_body();
+
+    $id = (int)($body['id'] ?? 0);
+    $title = mb_substr(trim((string)($body['title'] ?? '')), 0, 140);
+    $description = mb_substr(trim((string)($body['description'] ?? '')), 0, 400);
+    $priceDollars = (float)($body['priceDollars'] ?? 0);
+    $origRaw = $body['originalPriceDollars'] ?? null;
+    $origCents = ($origRaw !== null && $origRaw !== '' && (float)$origRaw > 0) ? (int)round((float)$origRaw * 100) : null;
+    $badgeText = mb_substr(trim((string)($body['badgeText'] ?? 'PROMO')), 0, 40);
+    $imageUrl = trim((string)($body['imageUrl'] ?? ''));
+    $sortOrder = max(0, (int)($body['sortOrder'] ?? 0));
+    $isActive = array_key_exists('isActive', $body) ? ((bool)$body['isActive'] ? 1 : 0) : 1;
+
+    if (mb_strlen($title) < 2) {
+        json_error(400, 'Escribe un título para la promoción.');
+    }
+    if ($priceDollars < 0 || $priceDollars > 10000) {
+        json_error(400, 'Precio promocional inválido.');
+    }
+    if ($imageUrl !== '' && !preg_match('#^(uploads/promos/[a-zA-Z0-9._-]+|images/[a-zA-Z0-9._-]+)$#', $imageUrl)) {
+        json_error(400, 'Ruta de imagen inválida. Sube la imagen desde el panel.');
+    }
+
+    $priceCents = (int)round($priceDollars * 100);
+    if ($badgeText === '') {
+        $badgeText = 'PROMO';
+    }
+
+    try {
+        if ($id > 0) {
+            $oldSt = $pdo->prepare('SELECT id, image_url FROM promotions WHERE id = ? LIMIT 1');
+            $oldSt->execute([$id]);
+            $old = $oldSt->fetch();
+            if (!$old) {
+                json_error(404, 'Promoción no encontrada.');
+            }
+            $pdo->prepare(
+                'UPDATE promotions
+                 SET title = ?, description = ?, price_cents = ?, original_price_cents = ?, badge_text = ?, image_url = ?, sort_order = ?, is_active = ?
+                 WHERE id = ?'
+            )->execute([$title, $description, $priceCents, $origCents, $badgeText, $imageUrl, $sortOrder, $isActive, $id]);
+
+            $oldImg = (string)($old['image_url'] ?? '');
+            if ($oldImg !== '' && $oldImg !== $imageUrl) {
+                safe_delete_promo_image($oldImg);
+            }
+            write_audit_log($actor['id'], 'PROMO_UPDATED', 'PROMOTION', (string)$id, ['title' => $title, 'priceCents' => $priceCents, 'isActive' => (bool)$isActive], 'ADMIN', "Editó promoción: {$title}");
+            json_response(200, ['ok' => true, 'id' => $id]);
+        }
+
+        $ins = $pdo->prepare(
+            'INSERT INTO promotions (title, description, price_cents, original_price_cents, badge_text, image_url, sort_order, is_active, created_by_user_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $ins->execute([$title, $description, $priceCents, $origCents, $badgeText, $imageUrl, $sortOrder, $isActive, $actor['id']]);
+        $newId = (int)$pdo->lastInsertId();
+        write_audit_log($actor['id'], 'PROMO_CREATED', 'PROMOTION', (string)$newId, ['title' => $title, 'priceCents' => $priceCents], 'ADMIN', "Creó promoción: {$title}");
+        json_response(201, ['ok' => true, 'id' => $newId]);
+    } catch (Throwable) {
+        json_error(500, 'No se pudo guardar la promoción. Verifica que database/003_admin_cms_promos.sql esté aplicado en phpMyAdmin.');
+    }
+}
+
+if ($method === 'DELETE' && $action === 'promo_delete') {
+    $actor = require_permission('sitio.gestionar');
+    $body = read_json_body();
+    $id = (int)($body['id'] ?? ($_GET['id'] ?? 0));
+    if ($id <= 0) {
+        json_error(400, 'ID de promoción inválido.');
+    }
+
+    $st = $pdo->prepare('SELECT id, title, image_url FROM promotions WHERE id = ? LIMIT 1');
+    $st->execute([$id]);
+    $promo = $st->fetch();
+    if (!$promo) {
+        json_error(404, 'Promoción no encontrada.');
+    }
+
+    $pdo->prepare('DELETE FROM promotions WHERE id = ?')->execute([$id]);
+    safe_delete_promo_image((string)($promo['image_url'] ?? ''));
+
+    write_audit_log($actor['id'], 'PROMO_DELETED', 'PROMOTION', (string)$id, ['title' => $promo['title']], 'ADMIN', "Eliminó promoción: {$promo['title']}");
+    json_response(200, ['ok' => true]);
+}
+
+if ($method === 'POST' && $action === 'product_save') {
+    $actor = require_permission('sitio.gestionar');
+    $body = read_json_body();
+    $id = (int)($body['id'] ?? 0);
+    $sku = strtoupper(preg_replace('/[^A-Za-z0-9_-]/', '', trim((string)($body['sku'] ?? ''))) ?? '');
+    $name = mb_substr(trim((string)($body['name'] ?? '')), 0, 120);
+    $priceDollars = (float)($body['priceDollars'] ?? 0);
+    $isActive = array_key_exists('isActive', $body) ? ((bool)$body['isActive'] ? 1 : 0) : 1;
+
+    if (mb_strlen($name) < 2 || $priceDollars <= 0 || $priceDollars > 10000) {
+        json_error(400, 'Nombre y precio válido son obligatorios.');
+    }
+    $priceCents = (int)round($priceDollars * 100);
+
+    if ($id > 0) {
+        $chk = $pdo->prepare('SELECT id, sku, name FROM products WHERE id = ? LIMIT 1');
+        $chk->execute([$id]);
+        if (!$chk->fetch()) {
+            json_error(404, 'Producto no encontrado.');
+        }
+        $pdo->prepare('UPDATE products SET name = ?, unit_price_cents = ?, is_active = ? WHERE id = ?')
+            ->execute([$name, $priceCents, $isActive, $id]);
+        write_audit_log($actor['id'], 'PRODUCT_UPDATED', 'PRODUCT', (string)$id, ['name' => $name, 'unitPriceCents' => $priceCents, 'isActive' => (bool)$isActive], 'ADMIN', "Actualizó precio interno: {$name}");
+        json_response(200, ['ok' => true, 'id' => $id]);
+    }
+
+    if ($sku === '') {
+        $sku = 'PROD-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
+    }
+    $sku = substr($sku, 0, 32);
+    $dup = $pdo->prepare('SELECT id FROM products WHERE sku = ? LIMIT 1');
+    $dup->execute([$sku]);
+    if ($dup->fetch()) {
+        json_error(409, 'Ya existe un producto con ese código SKU.');
+    }
+
+    $ins = $pdo->prepare('INSERT INTO products (sku, name, unit_price_cents, is_active) VALUES (?, ?, ?, ?)');
+    $ins->execute([$sku, $name, $priceCents, $isActive]);
+    $newId = (int)$pdo->lastInsertId();
+    write_audit_log($actor['id'], 'PRODUCT_CREATED', 'PRODUCT', (string)$newId, ['sku' => $sku, 'name' => $name, 'unitPriceCents' => $priceCents], 'ADMIN', "Agregó producto interno: {$name} ({$sku})");
+    json_response(201, ['ok' => true, 'id' => $newId]);
 }
 
 json_error(404, 'Acción no encontrada.');

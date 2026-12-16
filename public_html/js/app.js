@@ -20,8 +20,10 @@
     ["resumen.ver", "Ver resumen e indicadores"],
     ["caja.operar", "Operar Caja y registrar ventas"],
     ["clientes.ver", "Consultar clientes e historial"],
+    ["clientes.editar", "Editar datos básicos de clientes"],
     ["premios.entregar", "Entregar premios en local"],
     ["premios.configurar", "Editar opciones de premio"],
+    ["sitio.gestionar", "Gestionar promociones, banner, horarios, precios y WhatsApp"],
     ["contabilidad.ver", "Ver Contabilidad y reportes"],
     ["contabilidad.registrar", "Registrar ingresos, egresos y cierres"],
     ["auditoria.ver", "Ver Auditoría forense e IPs"],
@@ -31,15 +33,27 @@
   ];
 
   var PANES = ["panel", "tarjeta", "mis-ubicaciones", "perfil", "ajustes", "soporte"];
-  var ADM = ["admin", "caja", "clientes", "premios", "contabilidad", "roles", "auditoria", "qr-registro"];
+  var ADM = ["admin", "caja", "clientes", "premios", "sitio", "contabilidad", "roles", "auditoria", "qr-registro"];
   var PUB = ["inicio", "ubicaciones", "ingresar", "registro", "recuperar"];
   var DEMO_STORAGE_KEY = "diloch_local_preview_v3";
   var CHART_COLORS = ["#C8102E", "#2F7D3B", "#FFC72C", "#3A1410", "#D95D39", "#4A7C59"];
+
+  var DEFAULT_SITE_SETTINGS = {
+    promo_banner_enabled: "0",
+    promo_banner_text: "",
+    whatsapp_number: "",
+    whatsapp_message: "Hola Avícola Diloch, quiero hacer un pedido.",
+    support_email: "soporte@avicoladiloch.com"
+  };
 
   var state = {
     user: null,
     branches: FALLBACK_LOCS,
     products: FALLBACK_PRODUCTS,
+    siteSettings: Object.assign({}, DEFAULT_SITE_SETTINGS),
+    promotions: [],
+    siteAdminData: null,
+    editingRoleCode: null,
     pointsPerCard: 10,
     minPurchaseDollars: 10,
     walletData: null,
@@ -1112,7 +1126,9 @@
       return demoApi(url, opts);
     }
     var options = Object.assign({ credentials: "same-origin", headers: {} }, opts || {});
-    if (options.body && !options.headers["Content-Type"]) {
+    if (options.body instanceof FormData) {
+      options.headers["X-Requested-With"] = "XMLHttpRequest";
+    } else if (options.body && !options.headers["Content-Type"]) {
       options.headers["Content-Type"] = "application/json";
     }
     return fetch(url, options).then(function (res) {
@@ -1310,15 +1326,114 @@
     renderQr("regQR2", url, 200);
   }
 
+  function waUrl(customText) {
+    var num = String((state.siteSettings && state.siteSettings.whatsapp_number) || "").replace(/\D+/g, "");
+    if (!num) return "";
+    var msg = customText || (state.siteSettings && state.siteSettings.whatsapp_message) || "Hola Avícola Diloch, quiero hacer un pedido.";
+    return "https://wa.me/" + num + "?text=" + encodeURIComponent(msg);
+  }
+
+  function updateWhatsAppFloatVisibility(isAdminView) {
+    var fl = $("#waFloatBtn");
+    if (!fl) return;
+    var link = waUrl();
+    if (!link || isAdminView) {
+      fl.hidden = true;
+    } else {
+      fl.href = link;
+      fl.hidden = false;
+    }
+  }
+
+  function renderSitePublicContent() {
+    var s = state.siteSettings || DEFAULT_SITE_SETTINGS;
+    var mainWa = waUrl();
+
+    // Banner promocional en Inicio
+    var banner = $("#promoBanner");
+    var bannerText = $("#promoBannerText");
+    var bannerWa = $("#promoBannerWa");
+    if (banner && bannerText) {
+      var showBanner = String(s.promo_banner_enabled) === "1" && String(s.promo_banner_text || "").trim() !== "";
+      banner.hidden = !showBanner;
+      bannerText.textContent = showBanner ? String(s.promo_banner_text).trim() : "";
+      if (bannerWa) {
+        bannerWa.hidden = !mainWa;
+        if (mainWa) bannerWa.href = mainWa;
+      }
+    }
+
+    // Promociones llamativas en Inicio (sin tienda/carrito; pedido en local o WhatsApp)
+    var promosSec = $("#promosHome");
+    var promosGrid = $("#promosGrid");
+    var promosHeaderWa = $("#promosHeaderWa");
+    var activePromos = Array.isArray(state.promotions) ? state.promotions : [];
+    if (promosSec && promosGrid) {
+      promosSec.hidden = activePromos.length === 0;
+      if (promosHeaderWa) {
+        promosHeaderWa.hidden = !mainWa;
+        if (mainWa) promosHeaderWa.href = mainWa;
+      }
+      promosGrid.innerHTML = activePromos.map(function (p) {
+        var imgSafe = String(p.image_url || "").trim();
+        var mediaHtml = imgSafe
+          ? '<img src="' + esc(imgSafe) + '" alt="' + esc(p.title) + '" loading="lazy">'
+          : '<div class="promo-media-placeholder" aria-hidden="true">🍗</div>';
+        var badgeHtml = p.badge_text
+          ? '<span class="promo-badge">' + esc(p.badge_text) + "</span>"
+          : "";
+        var priceText = Number(p.price_cents || 0) > 0 ? money(p.price_cents) : "";
+        var oldText = Number(p.original_price_cents || 0) > 0 ? money(p.original_price_cents) : "";
+        var promoWa = waUrl("Hola Avícola Diloch, quiero pedir la promoción: " + p.title + (priceText ? " (" + priceText + ")" : ""));
+        var waAction = promoWa
+          ? '<a class="btn sm wa-btn" href="' + esc(promoWa) + '" target="_blank" rel="noopener noreferrer">📲 Pedir por WhatsApp</a>'
+          : "";
+        return '<article class="promo-card">' +
+          '<div class="promo-media">' + badgeHtml + mediaHtml + "</div>" +
+          '<div class="promo-body">' +
+          "<h3>" + esc(p.title) + "</h3>" +
+          (p.description ? "<p>" + esc(p.description) + "</p>" : "") +
+          (priceText
+            ? '<div class="promo-price-row"><span class="promo-price">' + esc(priceText) + "</span>" +
+              (oldText ? '<span class="promo-old">' + esc(oldText) + "</span>" : "") + "</div>"
+            : "") +
+          '<div class="row" style="margin-top:auto">' + waAction + '<a class="btn sm ghost" href="#ubicaciones">📍 Pedir en local</a></div>' +
+          "</div></article>";
+      }).join("");
+    }
+
+    // Contacto en Soporte del cliente
+    var supWa = $("#supportWaBtn");
+    if (supWa) {
+      supWa.hidden = !mainWa;
+      if (mainWa) supWa.href = mainWa;
+    }
+    var supMail = $("#supportMailBtn");
+    if (supMail) {
+      var mail = String(s.support_email || "soporte@avicoladiloch.com").trim();
+      supMail.href = "mailto:" + mail;
+      supMail.textContent = "✉️ " + mail;
+    }
+
+    var hashNow = (location.hash || "#inicio").slice(1).split("?")[0];
+    updateWhatsAppFloatVisibility(ADM.indexOf(hashNow) > -1);
+  }
+
   function loadPublicConfig() {
     return api("api/public.php").then(function (data) {
       if (Array.isArray(data.branches) && data.branches.length > 0) state.branches = data.branches;
       if (Array.isArray(data.products) && data.products.length > 0) state.products = data.products;
+      if (data.siteSettings && typeof data.siteSettings === "object") {
+        state.siteSettings = Object.assign({}, DEFAULT_SITE_SETTINGS, data.siteSettings);
+      }
+      if (Array.isArray(data.promotions)) state.promotions = data.promotions;
       state.pointsPerCard = data.pointsPerCard || 10;
       state.minPurchaseDollars = data.minPurchaseDollars || 10;
       renderBranchesAndProducts();
+      renderSitePublicContent();
     }).catch(function () {
       renderBranchesAndProducts();
+      renderSitePublicContent();
     });
   }
 
@@ -1449,11 +1564,27 @@
         stHtml = "<p>Tarjeta completa. Esperando que el cliente elija su premio.</p>";
       }
 
+      var canEditClient = hasPerm("clientes.editar");
+      var editClientHtml = canEditClient
+        ? '<details style="margin-top:16px"><summary>✏️ Editar datos básicos del cliente (Nombre, Cédula/RUC, Celular, Correo)</summary>' +
+          '<form data-form="client_update" style="margin-top:12px">' +
+          '<input type="hidden" id="ecUid" value="' + esc(c.userId || "") + '">' +
+          '<div class="grid2" style="gap:12px">' +
+          '<div><label for="ecName">Nombre completo</label><input id="ecName" value="' + esc(c.fullName) + '" required></div>' +
+          '<div><label for="ecTax">Cédula o RUC (facturas SRI)</label><input id="ecTax" inputmode="numeric" maxlength="13" value="' + esc(c.taxId || "") + '" placeholder="Ej. 0912345678"></div>' +
+          '<div><label for="ecPhone">Celular</label><input id="ecPhone" type="tel" value="' + esc(c.phone || "") + '"></div>' +
+          '<div><label for="ecEmail">Correo</label><input id="ecEmail" type="email" value="' + esc(c.email) + '" required></div>' +
+          "</div>" +
+          '<div class="row"><button class="btn sm red" type="submit">Guardar datos del cliente</button></div>' +
+          "</form></details>"
+        : "";
+
       $("#cdet").innerHTML =
         '<div class="card" style="margin-top:20px"><h3>' + esc(c.fullName) + " · " + esc(c.accountCode) + "</h3>" +
-        "<p>📞 " + esc(c.phone || "-") + " · ✉️ " + esc(c.email) + "</p>" +
+        "<p>📞 " + esc(c.phone || "-") + " · ✉️ " + esc(c.email) + " · 🪪 Cédula/RUC: <b>" + esc(c.taxId || "Sin registrar") + "</b></p>" +
         "<p>Gastado: <b>" + money(c.totalSpentCents) + "</b> · Puntos: <b>" + c.points + "/10</b> · Premios retirados: <b>" + c.deliveredRedemptions.length + "</b></p>" +
         stHtml +
+        editClientHtml +
         '<h3 style="margin-top:18px">Compras</h3><div class="wrap"><table><thead><tr><th>Fecha</th><th>Sucursal</th><th>Producto</th><th>Total</th><th>Puntos</th></tr></thead><tbody>' +
         (data.purchases.length
           ? data.purchases.map(function (p) {
@@ -1470,12 +1601,16 @@
     $("#navCaja").style.display = hasPerm("caja.operar") ? "flex" : "none";
     $("#navClientes").style.display = hasPerm("clientes.ver") ? "flex" : "none";
     $("#navPremios").style.display = (hasPerm("premios.entregar") || hasPerm("premios.configurar")) ? "flex" : "none";
+    if ($("#navSitio")) $("#navSitio").style.display = hasPerm("sitio.gestionar") ? "flex" : "none";
     $("#navContabilidad").style.display = hasPerm("contabilidad.ver") ? "flex" : "none";
     $("#navRoles").style.display = (hasPerm("roles.gestionar") || hasPerm("usuarios.gestionar")) ? "flex" : "none";
     $("#navAuditoria").style.display = hasPerm("auditoria.ver") ? "flex" : "none";
     $("#optsForm").style.display = hasPerm("premios.configurar") ? "block" : "none";
     $("#reconcileRow").style.display = hasPerm("reconciliar.ejecutar") ? "flex" : "none";
 
+    if (activeTab === "sitio" && hasPerm("sitio.gestionar")) {
+      loadSiteManager();
+    }
     if (activeTab === "contabilidad" && hasPerm("contabilidad.ver")) {
       loadAccounting();
     }
@@ -1666,20 +1801,165 @@
     }
   }
 
+  /* ---------- SITIO WEB, PROMOCIONES, BANNER, HORARIOS Y PRECIOS ---------- */
+  function updatePromoPreview(url) {
+    var box = $("#prPreview");
+    var img = $("#prPreviewImg");
+    var badge = $("#prPreviewBadge");
+    if (!box || !img) return;
+    if (url) {
+      img.src = url;
+      if (badge && $("#prBadge")) badge.textContent = $("#prBadge").value.trim() || "¡OFERTA!";
+      box.hidden = false;
+    } else {
+      img.src = "";
+      box.hidden = true;
+    }
+  }
+
+  function resetPromoForm() {
+    if (!$("#promoForm")) return;
+    $("#promoForm").reset();
+    $("#prId").value = "0";
+    $("#prImageUrl").value = "";
+    $("#prBadge").value = "¡OFERTA!";
+    $("#prActive").checked = true;
+    $("#promoFormTitle").textContent = "Agregar nueva promoción";
+    $("#promoSaveBtn").textContent = "Guardar promoción";
+    if ($("#promoCancelBtn")) $("#promoCancelBtn").hidden = true;
+    updatePromoPreview("");
+  }
+
+  function resetProductForm() {
+    if (!$("#prodForm")) return;
+    $("#prodForm").reset();
+    $("#pdId").value = "0";
+    $("#pdSku").disabled = false;
+    $("#pdActive").checked = true;
+    $("#prodFormTitle").textContent = "Agregar producto (uso interno)";
+    if ($("#prodCancelBtn")) $("#prodCancelBtn").hidden = true;
+  }
+
+  function loadSiteManager() {
+    api("api/admin.php?action=site_config").then(function (d) {
+      state.siteAdminData = d;
+      if ($("#sitioSchemaWarn")) {
+        if (d.schemaMissing) {
+          $("#sitioSchemaWarn").innerHTML = "⚠️ Falta ejecutar la migración <code>database/003_admin_cms_promos.sql</code> en phpMyAdmin para guardar el banner, WhatsApp y promociones.";
+          $("#sitioSchemaWarn").classList.add("on");
+        } else {
+          $("#sitioSchemaWarn").textContent = "";
+          $("#sitioSchemaWarn").classList.remove("on");
+        }
+      }
+
+      // 1) Banner y WhatsApp
+      var s = d.siteSettings || DEFAULT_SITE_SETTINGS;
+      if ($("#setBannerOn")) $("#setBannerOn").checked = String(s.promo_banner_enabled) === "1";
+      if ($("#setBannerText")) $("#setBannerText").value = s.promo_banner_text || "";
+      if ($("#setWaNumber")) $("#setWaNumber").value = s.whatsapp_number || "";
+      if ($("#setWaMsg")) $("#setWaMsg").value = s.whatsapp_message || "Hola Avícola Diloch, quiero hacer un pedido.";
+      if ($("#setSupportEmail")) $("#setSupportEmail").value = s.support_email || "soporte@avicoladiloch.com";
+
+      // 2) Promociones guardadas
+      var promos = Array.isArray(d.promotions) ? d.promotions : [];
+      if ($("#adminPromosList")) {
+        $("#adminPromosList").innerHTML = promos.length
+          ? promos.map(function (p) {
+              var thumb = p.image_url
+                ? '<img src="' + esc(p.image_url) + '" alt="' + esc(p.title) + '">'
+                : "🍗";
+              var stBadge = Number(p.is_active) === 1
+                ? '<span class="badge ok">Activa</span>'
+                : '<span class="badge mute">Oculta</span>';
+              var priceLine = Number(p.price_cents || 0) > 0
+                ? "<b>" + money(p.price_cents) + "</b>" + (Number(p.original_price_cents || 0) > 0 ? " <small style='text-decoration:line-through'>" + money(p.original_price_cents) + "</small>" : "")
+                : "<small>Sin precio</small>";
+              return '<div class="admin-promo-item">' +
+                '<div class="admin-promo-thumb">' + thumb + "</div>" +
+                '<div>' +
+                '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>' + esc(p.title) + "</b> " + stBadge + "</div>" +
+                '<div class="small" style="margin:4px 0">' + priceLine + (p.badge_text ? ' · <span class="badge warn">' + esc(p.badge_text) + "</span>" : "") + "</div>" +
+                (p.description ? '<div class="small" style="margin:2px 0 8px">' + esc(p.description) + "</div>" : "") +
+                '<div class="staff-actions">' +
+                '<button type="button" class="btn sm" data-act="promo-edit" data-v="' + esc(p.id) + '">✏️ Editar</button>' +
+                '<button type="button" class="btn sm ghost" data-act="promo-delete" data-v="' + esc(p.id) + '">🗑️ Eliminar</button>' +
+                "</div></div></div>";
+            }).join("")
+          : '<p class="small">Aún no hay promociones creadas. Usa el formulario de la izquierda para subir la primera.</p>';
+      }
+
+      // 3) Horarios por sucursal
+      var branches = Array.isArray(d.branches) ? d.branches : [];
+      if ($("#branchSchedulesWrap")) {
+        $("#branchSchedulesWrap").innerHTML = branches.map(function (b) {
+          return '<form class="card" data-form="branch_schedule" data-bid="' + esc(b.id) + '">' +
+            "<h3>📍 " + esc(b.name) + "</h3>" +
+            '<p class="small" style="margin-top:0">' + esc(b.address) + "</p>" +
+            '<label>Horario de atención</label>' +
+            '<input name="schedule" value="' + esc(b.schedule || "") + '" maxlength="120" required>' +
+            '<div class="row"><button type="submit" class="btn sm red">Guardar horario</button></div>' +
+            "</form>";
+        }).join("");
+      }
+
+      // 4) Precios internos
+      var prods = Array.isArray(d.products) ? d.products : [];
+      if ($("#adminProductsTb")) {
+        $("#adminProductsTb").innerHTML = prods.length
+          ? prods.map(function (pr) {
+              var stB = Number(pr.is_active) === 1 ? '<span class="badge ok">Activo</span>' : '<span class="badge mute">Inactivo</span>';
+              return tr([
+                "<code>" + esc(pr.sku) + "</code>",
+                esc(pr.name),
+                "<b>" + money(pr.unit_price_cents) + "</b>",
+                stB,
+                '<button type="button" class="btn sm" data-act="prod-edit" data-v="' + esc(pr.id) + '">✏️ Editar</button>'
+              ]);
+            }).join("")
+          : tr(["Sin productos registrados", "", "", "", ""]);
+      }
+    }).catch(function (err) {
+      toast(err.message || "No se pudo cargar la configuración del sitio.");
+    });
+  }
+
   /* ---------- ROLES, USUARIOS E IPs ---------- */
+  function resetRoleForm() {
+    state.editingRoleCode = null;
+    if ($("#rlCode")) { $("#rlCode").value = ""; $("#rlCode").disabled = false; }
+    if ($("#rlName")) $("#rlName").value = "";
+    if ($("#rlDesc")) $("#rlDesc").value = "";
+    $$('input[name="rperm"]').forEach(function (c) { c.checked = false; });
+    var h = document.querySelector('form[data-form="create_role"] h3');
+    var btn = document.querySelector('form[data-form="create_role"] button[type="submit"]');
+    if (h) h.textContent = "Crear rol personalizado";
+    if (btn) btn.textContent = "Crear rol";
+  }
+
   function loadRolesAndSecurity() {
     $("#permCheckboxes").innerHTML = PERMISSION_CATALOG.map(function (p) {
       return '<label><input type="checkbox" name="rperm" value="' + esc(p[0]) + '"> ' + esc(p[1]) + "</label>";
     }).join("");
+    resetRoleForm();
 
     api("api/admin.php?action=roles").then(function (d) {
       state.rolesData = d;
       $("#rolesTb").innerHTML = d.roles.map(function (r) {
+        var acts = "";
+        if (r.code !== "ADMIN" && r.code !== "CUSTOMER") {
+          acts += '<button type="button" class="btn sm" data-act="role-edit" data-v="' + esc(r.code) + '">✏️ Editar</button> ';
+        }
+        if (!Number(r.is_system)) {
+          acts += '<button type="button" class="btn sm ghost" data-act="role-delete" data-v="' + esc(r.code) + '">🗑️</button>';
+        }
+        if (!acts) acts = '<span class="badge mute">Sistema</span>';
         return tr([
           "<code>" + esc(r.code) + "</code>",
           esc(r.name),
           esc(r.description || "-"),
-          (r.permissions || []).map(function (p) { return '<span class="badge mute" style="margin:2px">' + esc(p) + "</span>"; }).join(" ")
+          (r.permissions || []).map(function (p) { return '<span class="badge mute" style="margin:2px">' + esc(p) + "</span>"; }).join(" "),
+          '<div class="staff-actions">' + acts + "</div>"
         ]);
       }).join("");
 
@@ -1689,12 +1969,34 @@
         .join("");
       $("#stRole").innerHTML = roleOptionsHtml;
 
+      var allBranches = d.branches || [];
       $("#staffTb").innerHTML = d.staff.map(function (s) {
-        var selectRole = '<select data-staff-role="' + esc(s.id) + '" style="padding:.35em;font-size:.88rem">' +
+        var isSelf = state.user && Number(state.user.id) === Number(s.id);
+        var isActive = Number(s.is_active) === 1;
+        var selectRole = '<select data-staff-role-edit="' + esc(s.id) + '" style="padding:.35em;font-size:.86rem"' + (isSelf ? " disabled" : "") + ">" +
           d.roles.filter(function (r) { return r.code !== "CUSTOMER"; }).map(function (r) {
             return '<option value="' + esc(r.code) + '"' + (r.code === s.role ? " selected" : "") + ">" + esc(r.code) + "</option>";
           }).join("") + "</select>";
-        return tr([esc(s.full_name), esc(s.email), '<span class="badge warn">' + esc(s.role) + "</span>", esc(s.branch_name || "Todas"), selectRole]);
+        var selectBranch = '<select data-staff-branch-edit="' + esc(s.id) + '" style="padding:.35em;font-size:.86rem">' +
+          '<option value="">Todas / Corporativo</option>' +
+          allBranches.map(function (b) {
+            return '<option value="' + esc(b.id) + '"' + (Number(s.branch_id) === Number(b.id) ? " selected" : "") + ">" + esc(b.name) + "</option>";
+          }).join("") + "</select>";
+        var statusBadge = isActive ? '<span class="badge ok">Activo</span>' : '<span class="badge err">Inactivo</span>';
+        var toggleBtn = isSelf ? "" :
+          '<button type="button" class="btn sm ' + (isActive ? "ghost" : "green") + '" data-act="staff-toggle" data-v="' + esc(s.id) + '" data-active="' + (isActive ? "0" : "1") + '">' +
+          (isActive ? "Desactivar" : "Reactivar") + "</button>";
+        return tr([
+          "<b>" + esc(s.full_name) + "</b><br><small>" + esc(s.email) + "</small>",
+          selectRole,
+          selectBranch,
+          statusBadge,
+          '<div class="staff-actions">' +
+          '<button type="button" class="btn sm red" data-act="staff-save" data-v="' + esc(s.id) + '">Guardar</button>' +
+          '<button type="button" class="btn sm" data-act="staff-pass" data-v="' + esc(s.id) + '" title="Restablecer contraseña">🔑 Clave</button>' +
+          toggleBtn +
+          "</div>"
+        ]);
       }).join("");
 
       var myIp = d.currentIp || "-";
@@ -1871,6 +2173,7 @@
     } else if (h === "inicio") {
       renderRegQRs();
     }
+    updateWhatsAppFloatVisibility(isA);
     window.scrollTo(0, 0);
   }
 
@@ -1887,6 +2190,15 @@
       $$("#accTabs button").forEach(function (b) { b.classList.toggle("on", b === subBtn); });
       $$("#a-contabilidad .subpane").forEach(function (p) { p.classList.toggle("on", p.id === "acc-" + targetSub); });
       trackClick("subtab:" + targetSub, subBtn.textContent.trim());
+      return;
+    }
+
+    var sitioSubBtn = e.target.closest("#sitioTabs button[data-sitio]");
+    if (sitioSubBtn) {
+      var targetSitio = sitioSubBtn.dataset.sitio;
+      $$("#sitioTabs button").forEach(function (b) { b.classList.toggle("on", b === sitioSubBtn); });
+      $$("#a-sitio .subpane").forEach(function (p) { p.classList.toggle("on", p.id === "sitio-" + targetSitio); });
+      trackClick("subtab:sitio-" + targetSitio, sitioSubBtn.textContent.trim());
       return;
     }
 
@@ -2008,6 +2320,123 @@
         .finally(function () { state.busy = false; });
     } else if (act === "confirm-pending-xml" && state.pendingXmlText) {
       submitSriXmlText(state.pendingXmlText);
+    } else if (act === "clear-promo-img") {
+      if ($("#prImageUrl")) $("#prImageUrl").value = "";
+      if ($("#prFile")) $("#prFile").value = "";
+      updatePromoPreview("");
+    } else if (act === "promo-reset") {
+      resetPromoForm();
+    } else if (act === "promo-edit" && state.siteAdminData) {
+      var promo = (state.siteAdminData.promotions || []).filter(function (x) { return String(x.id) === String(val); })[0];
+      if (!promo) return;
+      $("#prId").value = promo.id;
+      $("#prTitle").value = promo.title || "";
+      $("#prDesc").value = promo.description || "";
+      $("#prPrice").value = (Number(promo.price_cents || 0) / 100).toFixed(2);
+      $("#prOldPrice").value = promo.original_price_cents ? (Number(promo.original_price_cents) / 100).toFixed(2) : "";
+      $("#prBadge").value = promo.badge_text || "¡OFERTA!";
+      $("#prSort").value = promo.sort_order || 0;
+      $("#prImageUrl").value = promo.image_url || "";
+      $("#prActive").checked = Number(promo.is_active) === 1;
+      $("#promoFormTitle").textContent = "Editar promoción #" + promo.id;
+      $("#promoSaveBtn").textContent = "Actualizar promoción";
+      if ($("#promoCancelBtn")) $("#promoCancelBtn").hidden = false;
+      updatePromoPreview(promo.image_url || "");
+      $("#promoForm").scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (act === "promo-delete") {
+      if (!window.confirm("¿Seguro que deseas eliminar esta promoción?")) return;
+      state.busy = true;
+      api("api/admin.php?action=promo_delete", {
+        method: "DELETE", body: JSON.stringify({ id: Number(val) })
+      }).then(function () {
+        toast("Promoción eliminada");
+        resetPromoForm();
+        loadSiteManager();
+        loadPublicConfig();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    } else if (act === "prod-reset") {
+      resetProductForm();
+    } else if (act === "prod-edit" && state.siteAdminData) {
+      var prItem = (state.siteAdminData.products || []).filter(function (x) { return String(x.id) === String(val); })[0];
+      if (!prItem) return;
+      $("#pdId").value = prItem.id;
+      $("#pdSku").value = prItem.sku || "";
+      $("#pdSku").disabled = true;
+      $("#pdName").value = prItem.name || "";
+      $("#pdPrice").value = (Number(prItem.unit_price_cents || 0) / 100).toFixed(2);
+      $("#pdActive").checked = Number(prItem.is_active) === 1;
+      $("#prodFormTitle").textContent = "Editar precio: " + prItem.name;
+      if ($("#prodCancelBtn")) $("#prodCancelBtn").hidden = false;
+      $("#prodForm").scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (act === "role-edit" && state.rolesData) {
+      var roleObj = (state.rolesData.roles || []).filter(function (r) { return r.code === val; })[0];
+      if (!roleObj) return;
+      state.editingRoleCode = roleObj.code;
+      $("#rlCode").value = roleObj.code;
+      $("#rlCode").disabled = true;
+      $("#rlName").value = roleObj.name || "";
+      $("#rlDesc").value = roleObj.description || "";
+      var rp = roleObj.permissions || [];
+      $$('input[name="rperm"]').forEach(function (c) { c.checked = rp.indexOf(c.value) > -1; });
+      var hRole = document.querySelector('form[data-form="create_role"] h3');
+      var bRole = document.querySelector('form[data-form="create_role"] button[type="submit"]');
+      if (hRole) hRole.textContent = "Editar rol: " + roleObj.code;
+      if (bRole) bRole.textContent = "Guardar cambios del rol";
+      $("#rlName").scrollIntoView({ behavior: "smooth", block: "center" });
+    } else if (act === "role-delete") {
+      if (!window.confirm("¿Eliminar el rol personalizado " + val + "?")) return;
+      state.busy = true;
+      api("api/admin.php?action=roles", {
+        method: "DELETE", body: JSON.stringify({ code: val })
+      }).then(function () {
+        toast("Rol eliminado");
+        loadRolesAndSecurity();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    } else if (act === "staff-save") {
+      var uidSave = Number(val);
+      var roleSel = document.querySelector('[data-staff-role-edit="' + uidSave + '"]');
+      var brSel = document.querySelector('[data-staff-branch-edit="' + uidSave + '"]');
+      state.busy = true;
+      api("api/admin.php?action=staff_update", {
+        method: "PUT",
+        body: JSON.stringify({
+          userId: uidSave,
+          role: roleSel ? roleSel.value : undefined,
+          branchId: brSel && brSel.value ? Number(brSel.value) : null
+        })
+      }).then(function () {
+        toast("Usuario interno actualizado");
+        loadRolesAndSecurity();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    } else if (act === "staff-toggle") {
+      var uidTog = Number(val);
+      var nextAct = b.dataset.active === "1";
+      if (!nextAct && !window.confirm("¿Desactivar este usuario? Se cerrará su sesión inmediatamente.")) return;
+      state.busy = true;
+      api("api/admin.php?action=staff_update", {
+        method: "PUT",
+        body: JSON.stringify({ userId: uidTog, isActive: nextAct })
+      }).then(function () {
+        toast(nextAct ? "Usuario reactivado" : "Usuario desactivado y sesión cerrada");
+        loadRolesAndSecurity();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    } else if (act === "staff-pass") {
+      var uidPass = Number(val);
+      var newPwd = window.prompt("Ingresa la nueva contraseña para este usuario (mínimo 6 caracteres):");
+      if (!newPwd) return;
+      if (newPwd.length < 6) { toast("La contraseña debe tener al menos 6 caracteres."); return; }
+      state.busy = true;
+      api("api/admin.php?action=staff_update", {
+        method: "PUT",
+        body: JSON.stringify({ userId: uidPass, newPassword: newPwd })
+      }).then(function () {
+        toast("Contraseña restablecida correctamente");
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
     }
   });
 
@@ -2122,6 +2551,9 @@
       clearTimeout(auditTimer);
       auditTimer = setTimeout(loadAudit, 220);
     }
+    if (e.target.id === "prBadge" && $("#prPreviewBadge")) {
+      $("#prPreviewBadge").textContent = e.target.value.trim() || "¡OFERTA!";
+    }
   });
 
   document.addEventListener("change", function (e) {
@@ -2138,6 +2570,30 @@
         toast("Rol actualizado");
         loadRolesAndSecurity();
       }).catch(function (err) { toast(err.message); });
+    }
+
+    if (e.target.id === "prFile") {
+      var imgFile = e.target.files && e.target.files[0];
+      if (!imgFile) return;
+      if (imgFile.size > 5 * 1024 * 1024) {
+        toast("La imagen debe pesar máximo 5 MB.");
+        e.target.value = "";
+        return;
+      }
+      var fd = new FormData();
+      fd.append("image", imgFile);
+      state.busy = true;
+      toast("Subiendo imagen...");
+      api("api/admin.php?action=promo_upload", { method: "POST", body: fd })
+        .then(function (res) {
+          if (res && res.imageUrl) {
+            $("#prImageUrl").value = res.imageUrl;
+            updatePromoPreview(res.imageUrl);
+            toast("Imagen subida correctamente");
+          }
+        })
+        .catch(function (err) { toast(err.message || "Error al subir imagen"); })
+        .finally(function () { state.busy = false; e.target.value = ""; });
     }
 
     if (e.target.id === "n1" || e.target.id === "n2") {
@@ -2308,18 +2764,133 @@
       var perms = $$('input[name="rperm"]:checked').map(function (c) { return c.value; });
       if (!perms.length) { toast("Marca al menos un permiso."); return; }
       state.busy = true;
+      var isEditRole = !!state.editingRoleCode;
       api("api/admin.php?action=roles", {
-        method: "POST",
+        method: isEditRole ? "PUT" : "POST",
         body: JSON.stringify({
-          code: $("#rlCode").value.trim(),
+          code: isEditRole ? state.editingRoleCode : $("#rlCode").value.trim(),
           name: $("#rlName").value.trim(),
           description: $("#rlDesc").value.trim(),
           permissions: perms
         })
       }).then(function () {
-        toast("Rol creado correctamente");
-        e.target.reset();
+        toast(isEditRole ? "Rol actualizado correctamente" : "Rol creado correctamente");
+        resetRoleForm();
         loadRolesAndSecurity();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "client_update") {
+      state.busy = true;
+      api("api/admin.php?action=client_update", {
+        method: "PUT",
+        body: JSON.stringify({
+          userId: Number($("#ecUid").value),
+          fullName: $("#ecName").value.trim(),
+          taxId: $("#ecTax").value.trim(),
+          phone: $("#ecPhone").value.trim(),
+          email: $("#ecEmail").value.trim()
+        })
+      }).then(function () {
+        toast("Datos del cliente actualizados");
+        return renderAdminPanel("clientes");
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "site_settings") {
+      state.busy = true;
+      api("api/admin.php?action=site_settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          promo_banner_enabled: $("#setBannerOn").checked ? "1" : "0",
+          promo_banner_text: $("#setBannerText").value.trim(),
+          whatsapp_number: $("#setWaNumber").value.trim(),
+          whatsapp_message: $("#setWaMsg").value.trim(),
+          support_email: $("#setSupportEmail").value.trim()
+        })
+      }).then(function () {
+        toast("Banner y WhatsApp guardados");
+        loadSiteManager();
+        loadPublicConfig();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "branch_schedule") {
+      var bidSched = Number(e.target.dataset.bid);
+      var schedVal = e.target.querySelector('input[name="schedule"]').value.trim();
+      state.busy = true;
+      api("api/admin.php?action=branch_schedule", {
+        method: "PUT",
+        body: JSON.stringify({ branchId: bidSched, schedule: schedVal })
+      }).then(function () {
+        toast("Horario actualizado en vivo");
+        loadSiteManager();
+        loadPublicConfig();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "branch_create") {
+      state.busy = true;
+      api("api/admin.php?action=branch_create", {
+        method: "POST",
+        body: JSON.stringify({
+          name: $("#nbName").value.trim(),
+          address: $("#nbAddr").value.trim(),
+          schedule: $("#nbSched").value.trim(),
+          mapsUrl: $("#nbMaps").value.trim()
+        })
+      }).then(function () {
+        toast("Nueva sucursal agregada");
+        e.target.reset();
+        loadSiteManager();
+        loadPublicConfig();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "promo_save") {
+      state.busy = true;
+      api("api/admin.php?action=promo_save", {
+        method: "POST",
+        body: JSON.stringify({
+          id: Number($("#prId").value || 0),
+          title: $("#prTitle").value.trim(),
+          description: $("#prDesc").value.trim(),
+          priceDollars: parseFloat($("#prPrice").value || "0"),
+          originalPriceDollars: $("#prOldPrice").value ? parseFloat($("#prOldPrice").value) : null,
+          badgeText: $("#prBadge").value.trim() || "¡OFERTA!",
+          sortOrder: Number($("#prSort").value || 0),
+          imageUrl: $("#prImageUrl").value.trim(),
+          isActive: $("#prActive").checked
+        })
+      }).then(function () {
+        toast("Promoción guardada y publicada");
+        resetPromoForm();
+        loadSiteManager();
+        loadPublicConfig();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "product_save") {
+      state.busy = true;
+      api("api/admin.php?action=product_save", {
+        method: "POST",
+        body: JSON.stringify({
+          id: Number($("#pdId").value || 0),
+          sku: $("#pdSku").value.trim(),
+          name: $("#pdName").value.trim(),
+          priceDollars: parseFloat($("#pdPrice").value || "0"),
+          isActive: $("#pdActive").checked
+        })
+      }).then(function () {
+        toast("Precio interno guardado");
+        resetProductForm();
+        loadSiteManager();
       }).catch(function (err) { toast(err.message); })
         .finally(function () { state.busy = false; });
     }

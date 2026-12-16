@@ -110,7 +110,7 @@ function is_https_request(): bool
     return (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
 }
 
-function verify_same_origin(): void
+function verify_same_origin(bool $allowMultipart = false): void
 {
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
@@ -118,8 +118,13 @@ function verify_same_origin(): void
     }
 
     $contentType = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
-    if (strpos($contentType, 'application/json') === false) {
-        json_error(415, 'Content-Type debe ser application/json.');
+    $isJson = strpos($contentType, 'application/json') !== false;
+    $isMultipart = $allowMultipart && strpos($contentType, 'multipart/form-data') !== false;
+    if (!$isJson && !$isMultipart) {
+        json_error(415, $allowMultipart ? 'Content-Type no soportado.' : 'Content-Type debe ser application/json.');
+    }
+    if ($isMultipart && strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) !== 'xmlhttprequest') {
+        json_error(403, 'Solicitud inválida.');
     }
 
     $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -131,6 +136,53 @@ function verify_same_origin(): void
         if (strcasecmp((string)$expected, (string)$host) !== 0) {
             json_error(403, 'Origen no autorizado.');
         }
+    }
+}
+
+function default_site_settings(): array
+{
+    return [
+        'promo_banner_enabled' => '0',
+        'promo_banner_text' => '',
+        'whatsapp_number' => '',
+        'whatsapp_message' => 'Hola Avícola Diloch, quiero hacer un pedido.',
+        'support_email' => 'soporte@avicoladiloch.com',
+    ];
+}
+
+function load_site_settings(PDO $pdo): array
+{
+    $settings = default_site_settings();
+    try {
+        $rows = $pdo->query('SELECT setting_key, setting_value FROM site_settings')->fetchAll();
+        foreach ($rows as $row) {
+            $k = (string)($row['setting_key'] ?? '');
+            if (array_key_exists($k, $settings)) {
+                $settings[$k] = (string)($row['setting_value'] ?? '');
+            }
+        }
+    } catch (Throwable) {
+        // Tabla aún no migrada: devolver valores por defecto seguros
+    }
+    return $settings;
+}
+
+function safe_delete_promo_image(string $imageUrl): void
+{
+    if (!str_starts_with($imageUrl, 'uploads/promos/')) {
+        return;
+    }
+    $baseName = basename($imageUrl);
+    if ($baseName === '' || $baseName === '.gitkeep' || str_starts_with($baseName, '.')) {
+        return;
+    }
+    $promoDir = realpath(__DIR__ . '/../uploads/promos');
+    if ($promoDir === false) {
+        return;
+    }
+    $target = realpath($promoDir . DIRECTORY_SEPARATOR . $baseName);
+    if ($target !== false && str_starts_with($target, $promoDir . DIRECTORY_SEPARATOR) && is_file($target)) {
+        @unlink($target);
     }
 }
 
@@ -288,7 +340,7 @@ function resolve_role_permissions(string $roleCode): array
         }
     }
     if ($roleCode === 'ADMIN') {
-        return ['resumen.ver', 'caja.operar', 'clientes.ver', 'premios.entregar', 'premios.configurar', 'contabilidad.ver', 'contabilidad.registrar', 'auditoria.ver', 'roles.gestionar', 'usuarios.gestionar', 'reconciliar.ejecutar'];
+        return ['resumen.ver', 'caja.operar', 'clientes.ver', 'clientes.editar', 'premios.entregar', 'premios.configurar', 'sitio.gestionar', 'contabilidad.ver', 'contabilidad.registrar', 'auditoria.ver', 'roles.gestionar', 'usuarios.gestionar', 'reconciliar.ejecutar'];
     }
     return [];
 }

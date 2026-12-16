@@ -12,3 +12,7 @@ public_html/api/config.php
 tmp/
 .DS_Store
 Thumbs.db
+
+# Imágenes subidas por el administrador (se conservan en el servidor)
+public_html/uploads/promos/*
+!public_html/uploads/promos/.gitkeep

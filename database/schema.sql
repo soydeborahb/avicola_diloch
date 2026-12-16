@@ -363,9 +363,42 @@ CREATE TABLE IF NOT EXISTS `audit_logs` (
     FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Seeds idempotentes: roles base, sucursales, productos, premios y plan de cuentas
+-- ============================================================================
+-- GESTIÓN DEL SITIO: Banner promocional, WhatsApp, Soporte y Promociones
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS `site_settings` (
+  `setting_key` VARCHAR(64) NOT NULL,
+  `setting_value` TEXT NOT NULL,
+  `updated_by_user_id` BIGINT UNSIGNED NULL,
+  `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`setting_key`),
+  CONSTRAINT `fk_site_settings_updated_by`
+    FOREIGN KEY (`updated_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `promotions` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `title` VARCHAR(140) NOT NULL,
+  `description` VARCHAR(400) NOT NULL DEFAULT '',
+  `price_cents` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `original_price_cents` BIGINT UNSIGNED NULL,
+  `badge_text` VARCHAR(40) NOT NULL DEFAULT 'PROMO',
+  `image_url` VARCHAR(255) NOT NULL DEFAULT '',
+  `sort_order` INT UNSIGNED NOT NULL DEFAULT 0,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_by_user_id` BIGINT UNSIGNED NULL,
+  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_promotions_active_sort` (`is_active`, `sort_order`, `id`),
+  CONSTRAINT `fk_promotions_created_by`
+    FOREIGN KEY (`created_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Seeds idempotentes: roles base, sucursales, productos, premios, ajustes y plan de cuentas
 INSERT IGNORE INTO `roles` (`code`, `name`, `description`, `permissions`, `is_system`) VALUES
-  ('ADMIN', 'Administrador', 'Control total del sistema, roles, contabilidad, caja y auditoría', '["resumen.ver","caja.operar","clientes.ver","premios.entregar","premios.configurar","contabilidad.ver","contabilidad.registrar","auditoria.ver","roles.gestionar","usuarios.gestionar","reconciliar.ejecutar"]', 1),
+  ('ADMIN', 'Administrador', 'Control total del sistema, roles, contabilidad, caja y auditoría', '["resumen.ver","caja.operar","clientes.ver","clientes.editar","premios.entregar","premios.configurar","sitio.gestionar","contabilidad.ver","contabilidad.registrar","auditoria.ver","roles.gestionar","usuarios.gestionar","reconciliar.ejecutar"]', 1),
   ('OPERATOR', 'Cajero / Operador', 'Registra ventas en caja, consulta clientes y entrega premios', '["resumen.ver","caja.operar","clientes.ver","premios.entregar"]', 1),
   ('AUDITOR', 'Auditor', 'Acceso de solo lectura a auditoría forense, IPs, conciliación y reportes', '["resumen.ver","clientes.ver","contabilidad.ver","auditoria.ver"]', 1),
   ('CONTADOR', 'Contador', 'Gestiona ingresos, egresos, libro diario, balance general y cuadro de caja', '["resumen.ver","contabilidad.ver","contabilidad.registrar"]', 0),
@@ -399,3 +432,10 @@ INSERT IGNORE INTO `accounting_accounts` (`code`, `name`, `account_type`, `norma
   ('402', 'Otros Ingresos', 'REVENUE', 'CREDIT'),
   ('501', 'Costo de Mercadería / Compra de Pollo', 'EXPENSE', 'DEBIT'),
   ('502', 'Gastos Operativos (Local, Luz, Agua, Sueldos)', 'EXPENSE', 'DEBIT');
+
+INSERT IGNORE INTO `site_settings` (`setting_key`, `setting_value`) VALUES
+  ('promo_banner_enabled', '0'),
+  ('promo_banner_text', ''),
+  ('whatsapp_number', ''),
+  ('whatsapp_message', 'Hola Avícola Diloch, quiero hacer un pedido.'),
+  ('support_email', 'soporte@avicoladiloch.com');
