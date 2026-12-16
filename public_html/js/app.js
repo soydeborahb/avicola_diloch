@@ -1389,8 +1389,9 @@
           ? '<a class="btn sm wa-btn" href="' + esc(promoWa) + '" target="_blank" rel="noopener noreferrer">📲 Pedir por WhatsApp</a>'
           : "";
         return '<article class="promo-card">' +
-          '<div class="promo-media">' + badgeHtml + mediaHtml + "</div>" +
+          '<div class="promo-media">' + mediaHtml + "</div>" +
           '<div class="promo-body">' +
+          badgeHtml +
           "<h3>" + esc(p.title) + "</h3>" +
           (p.description ? "<p>" + esc(p.description) + "</p>" : "") +
           (priceText
@@ -2552,7 +2553,9 @@
       auditTimer = setTimeout(loadAudit, 220);
     }
     if (e.target.id === "prBadge" && $("#prPreviewBadge")) {
-      $("#prPreviewBadge").textContent = e.target.value.trim() || "¡OFERTA!";
+      var bt = e.target.value.trim();
+      $("#prPreviewBadge").textContent = bt;
+      $("#prPreviewBadge").style.display = bt ? "inline-block" : "none";
     }
   });
 
@@ -2862,7 +2865,7 @@
           description: $("#prDesc").value.trim(),
           priceDollars: parseFloat($("#prPrice").value || "0"),
           originalPriceDollars: $("#prOldPrice").value ? parseFloat($("#prOldPrice").value) : null,
-          badgeText: $("#prBadge").value.trim() || "¡OFERTA!",
+          badgeText: $("#prBadge").value.trim(),
           sortOrder: Number($("#prSort").value || 0),
           imageUrl: $("#prImageUrl").value.trim(),
           isActive: $("#prActive").checked

@@ -1366,9 +1366,6 @@ if ($method === 'POST' && $action === 'promo_save') {
     }
 
     $priceCents = (int)round($priceDollars * 100);
-    if ($badgeText === '') {
-        $badgeText = 'PROMO';
-    }
 
     try {
         if ($id > 0) {

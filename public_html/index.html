@@ -7,9 +7,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=10">
+  <link rel="stylesheet" href="css/styles.css?v=11">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=15" defer></script>
+  <script src="js/app.js?v=16" defer></script>
 </head>
 <body>
 
@@ -451,14 +451,14 @@
                 </div>
               </div>
 
-              <label for="prFile">Imagen de la promoción (JPG, PNG o WebP · máx. 5 MB)</label>
+              <label for="prFile">Imagen de la promoción (formato Historia Instagram 9:16 · JPG, PNG o WebP · máx. 5 MB)</label>
               <input id="prFile" type="file" accept="image/jpeg,image/png,image/webp">
               <div class="promo-preview-box" id="prPreview" hidden>
                 <div class="promo-media promo-media-sm">
-                  <span class="promo-badge" id="prPreviewBadge">¡OFERTA!</span>
                   <img id="prPreviewImg" alt="Vista previa de promoción" src="">
                 </div>
-                <button type="button" class="btn sm ghost" data-act="clear-promo-img" style="margin-top:8px">Quitar imagen</button>
+                <span class="promo-badge" id="prPreviewBadge" style="margin-top:10px">¡OFERTA!</span>
+                <div><button type="button" class="btn sm ghost" data-act="clear-promo-img" style="margin-top:6px">Quitar imagen</button></div>
               </div>
 
               <label class="check-inline" style="margin-top:14px">
