@@ -3,7 +3,7 @@
 
   var FALLBACK_LOCS = [
     { id: 1, name: "Matriz", address: "Colón entre la 13 y 14, Guayaquil", schedule: "Lun a Sáb 7:00 a.m. – 2:00 p.m.", maps_url: "https://maps.app.goo.gl/sPQay8PzMKW88b4fA?g_st=ic", allowed_ips: "127.0.0.1,::1" },
-    { id: 2, name: "Sucursal 15 y 4 de Noviembre", address: "15 y 4 de Noviembre, Guayaquil", schedule: "Lun a Vie 7:00 a.m. – 6:30 p.m. · Sáb 7:00 a.m. – 5:30 p.m.", maps_url: "https://maps.app.goo.gl/DoMBQBB9xFkog9nV7", allowed_ips: "127.0.0.1,::1" },
+    { id: 2, name: "Sucursal 15 y 4 de Noviembre", address: "15 y 4 de Noviembre, Guayaquil", schedule: "Lun a Vie 7:00 a.m. – 6:30 p.m. · Sáb 7:00 a.m. – 6:00 p.m.", maps_url: "https://maps.app.goo.gl/DoMBQBB9xFkog9nV7", allowed_ips: "127.0.0.1,::1" },
     { id: 3, name: "Sucursal Vergeles", address: "Vergeles Mz. 97, Solar 26, diagonal al gimnasio Samuray", schedule: "Lun a Sáb 7:00 a.m. – 6:30 p.m.", maps_url: "https://maps.app.goo.gl/Yevgx4d8ZEEpVhzc9?g_st=ic", allowed_ips: "127.0.0.1,::1" }
   ];
 
