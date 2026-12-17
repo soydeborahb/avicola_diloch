@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/_bootstrap.php';
+require_once __DIR__ . '/_google_wallet.php';
 require_once __DIR__ . '/_sri_xml.php';
 
 $action = (string)($_GET['action'] ?? 'overview');
@@ -527,6 +528,8 @@ if ($method === 'POST' && $action === 'caja') {
 
         $pdo->commit();
 
+        gw_sync_wallet_pass($pdo, $walletId, false);
+
         write_audit_log(
             $actor['id'],
             'PURCHASE_RECORDED',
@@ -644,6 +647,8 @@ if ($method === 'POST' && $action === 'deliver') {
         )->execute([$branchId, $ledgerEntryId, $actor['id'], $redemptionId]);
 
         $pdo->commit();
+
+        gw_sync_wallet_pass($pdo, (int)$wallet['id'], false);
 
         write_audit_log(
             $actor['id'],

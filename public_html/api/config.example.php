@@ -24,4 +24,10 @@ return [
     'min_purchase_for_point_cents' => 1000, // $10.00
     'points_per_card' => 10,
     'session_ttl_hours' => 168, // 7 días
+
+    // Google Wallet API (Tarjeta de fidelización digital - opcional)
+    // Coloca aquí tu ID de la entidad emisora (Issuer ID) y sube tu archivo JSON a api/google-wallet-key.json
+    'google_wallet_issuer_id' => '',
+    'google_wallet_class_suffix' => 'avicola_diloch_fidelizacion_v1',
+    'google_wallet_key_file' => __DIR__ . '/google-wallet-key.json',
 ];

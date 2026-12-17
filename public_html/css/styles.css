@@ -670,6 +670,21 @@ summary { font-weight: 800; cursor: pointer; }
 .admin-promo-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .staff-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 
+.gwallet-wrap[hidden] { display: none; }
+.gwallet-wrap { margin-top: 16px; }
+.gwallet-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: #1F1F1F;
+  color: #fff;
+  border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  padding: .68em 1.3em;
+}
+.gwallet-btn:hover { background: #000; }
+.gwallet-icon { display: inline-flex; align-items: center; }
+
 @media (max-width: 980px) {
   .promo-grid { grid-template-columns: repeat(2, minmax(0, 340px)); }
 }

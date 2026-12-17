@@ -7,9 +7,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=11">
+  <link rel="stylesheet" href="css/styles.css?v=12">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=16" defer></script>
+  <script src="js/app.js?v=17" defer></script>
 </head>
 <body>
 
@@ -216,6 +216,20 @@
         <h2 style="margin-top:30px">Tu código QR</h2>
         <p>Muéstralo en caja (<b id="myCodeLabel">-</b>). Nuestro equipo lo escanea y tu punto se suma al instante.</p>
         <div id="qr"></div>
+        <div class="gwallet-wrap" id="googleWalletWrap" hidden>
+          <button type="button" class="btn gwallet-btn" id="googleWalletBtn" data-act="google-wallet">
+            <span class="gwallet-icon" aria-hidden="true">
+              <svg width="24" height="18" viewBox="0 0 24 18" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <rect x="1" y="1" width="22" height="16" rx="4" fill="#4285F4"/>
+                <path d="M1 6.5H23V13C23 15.2091 21.2091 17 19 17H5C2.79086 17 1 15.2091 1 13V6.5Z" fill="#34A853"/>
+                <path d="M1 9H23V13C23 15.2091 21.2091 17 19 17H5C2.79086 17 1 15.2091 1 13V9Z" fill="#FBBC04"/>
+                <path d="M1 11.5C1 11.5 6.5 13.5 12 13.5C17.5 13.5 23 11.5 23 11.5V13C23 15.2091 21.2091 17 19 17H5C2.79086 17 1 15.2091 1 13V11.5Z" fill="#EA4335"/>
+              </svg>
+            </span>
+            <span>Añadir a <b>Google Wallet</b></span>
+          </button>
+          <p class="small" style="margin:6px 0 0">Guarda tu Tarjeta Diloch en tu celular. Tus sellos se actualizarán automáticamente con cada compra.</p>
+        </div>
       </section>
 
       <section class="pane" id="p-mis-ubicaciones">

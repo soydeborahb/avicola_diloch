@@ -2,8 +2,8 @@
 
 Options -Indexes
 
-# Bloquear acceso web directo a archivos de configuración, bootstrap y archivos ocultos
-<FilesMatch "^(config\.php|config\.example\.php|_bootstrap\.php|_sri_xml\.php|\..*)$">
+# Bloquear acceso web directo a archivos de configuración, bootstrap, llaves JSON y archivos ocultos
+<FilesMatch "^(config\.php|config\.example\.php|_bootstrap\.php|_sri_xml\.php|_google_wallet\.php|google-wallet-key\.json|.*\.json|\..*)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>

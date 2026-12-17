@@ -1500,6 +1500,9 @@
           renderQr("qr", qrUrl, 180);
           state.qrRenderedFor = w.qrPayload;
         }
+        if ($("#googleWalletWrap")) {
+          $("#googleWalletWrap").hidden = !data.googleWalletEnabled;
+        }
       }
     }).catch(function (err) {
       if (err.status === 401) { state.user = null; location.hash = "ingresar"; }
@@ -2222,6 +2225,24 @@
 
     if (act === "view") {
       renderClientDetail(val);
+    } else if (act === "google-wallet") {
+      state.busy = true;
+      var gwBtn = $("#googleWalletBtn");
+      if (gwBtn) gwBtn.disabled = true;
+      toast("Preparando tu tarjeta para Google Wallet...");
+      api("api/wallet.php?action=google_wallet_link")
+        .then(function (res) {
+          if (res && res.saveUrl) {
+            window.open(res.saveUrl, "_blank", "noopener,noreferrer");
+          } else {
+            toast("No se recibió el enlace de Google Wallet.");
+          }
+        })
+        .catch(function (err) { toast(err.message || "Error al generar tarjeta de Google Wallet"); })
+        .finally(function () {
+          state.busy = false;
+          if (gwBtn) gwBtn.disabled = false;
+        });
     } else if (act === "pick") {
       state.busy = true;
       api("api/wallet.php?action=select-reward", {

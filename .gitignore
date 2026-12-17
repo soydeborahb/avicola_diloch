@@ -1,5 +1,7 @@
-# Configuración real con credenciales MySQL (NUNCA subir a GitHub)
+# Configuración real con credenciales MySQL y Google Wallet (NUNCA subir a GitHub)
 public_html/api/config.php
+public_html/api/google-wallet-key.json
+public_html/api/*.json
 .env
 .env.*
 !.env.example

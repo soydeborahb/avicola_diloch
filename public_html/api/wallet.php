@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/_bootstrap.php';
+require_once __DIR__ . '/_google_wallet.php';
 
 verify_same_origin();
 
@@ -33,6 +34,7 @@ if ($method === 'GET' && $action === 'me') {
             'rewardOptions' => $options,
             'pointsPerCard' => $pointsPerCard,
             'minPurchaseDollars' => $minPurchaseDollars,
+            'googleWalletEnabled' => gw_is_configured(),
         ]);
     }
 
@@ -86,7 +88,30 @@ if ($method === 'GET' && $action === 'me') {
         'rewardOptions' => $options,
         'pointsPerCard' => $pointsPerCard,
         'minPurchaseDollars' => $minPurchaseDollars,
+        'googleWalletEnabled' => gw_is_configured(),
     ]);
+}
+
+if ($method === 'GET' && $action === 'google_wallet_link') {
+    $user = require_role(['CUSTOMER']);
+    if (!gw_is_configured()) {
+        json_error(503, 'Google Wallet aún no está activado en el servidor.');
+    }
+
+    $wSt = $pdo->prepare('SELECT id FROM wallet_accounts WHERE user_id = ? LIMIT 1');
+    $wSt->execute([$user['id']]);
+    $wallet = $wSt->fetch();
+    if (!$wallet) {
+        json_error(404, 'Billetera no encontrada.');
+    }
+
+    try {
+        $saveUrl = gw_generate_save_url($pdo, (int)$wallet['id']);
+        write_audit_log($user['id'], 'GOOGLE_WALLET_LINK_CREATED', 'WALLET_ACCOUNT', (string)$wallet['id'], null, 'ADMIN', 'Generó enlace de Tarjeta en Google Wallet');
+        json_response(200, ['saveUrl' => $saveUrl]);
+    } catch (Throwable $e) {
+        json_error(500, $e->getMessage() ?: 'No se pudo generar la tarjeta de Google Wallet.');
+    }
 }
 
 if ($method === 'GET' && $action === 'purchase_detail') {
@@ -204,6 +229,8 @@ if ($method === 'POST' && $action === 'select-reward') {
         $redemptionId = (int)$pdo->lastInsertId();
 
         $pdo->commit();
+
+        gw_sync_wallet_pass($pdo, (int)$wallet['id'], false);
 
         write_audit_log($user['id'], 'REWARD_SELECTED', 'REDEMPTION', (string)$redemptionId, [
             'walletId' => (int)$wallet['id'],

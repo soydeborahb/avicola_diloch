@@ -6,6 +6,8 @@ if (basename((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === '_sri_xml.php') {
     exit('Acceso denegado.');
 }
 
+require_once __DIR__ . '/_google_wallet.php';
+
 /**
  * Parsea un comprobante XML electrónico oficial del SRI Ecuador (<autorizacion> o <factura>).
  * Protegido contra XXE usando LIBXML_NONET.
@@ -381,6 +383,8 @@ function commit_sri_invoice(
         }
 
         $pdo->commit();
+
+        gw_sync_wallet_pass($pdo, $walletId, false);
 
         write_audit_log(
             $actorUserId,

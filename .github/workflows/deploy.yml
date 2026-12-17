@@ -19,8 +19,8 @@ jobs:
 
       - name: Verify no secret config files are committed
         run: |
-          if [ -f "public_html/api/config.php" ] || [ -f ".env" ]; then
-            echo "ERROR: Secret config file committed to Git!"
+          if [ -f "public_html/api/config.php" ] || [ -f "public_html/api/google-wallet-key.json" ] || [ -f ".env" ]; then
+            echo "ERROR: Secret config or key file committed to Git!"
             exit 1
           fi
 
@@ -60,6 +60,8 @@ jobs:
             **/.git*
             **/.git*/**
             api/config.php
+            api/google-wallet-key.json
+            api/*.json
             uploads/promos/**
             **/.env*
             **/.DS_Store
