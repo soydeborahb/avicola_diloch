@@ -195,6 +195,12 @@ function gw_object_id(array $creds, string $accountCode): string
     return $creds['issuerId'] . '.diloch_' . $clean;
 }
 
+function gw_hero_image_url(array $creds, int $points): string
+{
+    $clamped = max(0, min(10, $points));
+    return $creds['appUrl'] . '/images/wallet-stamps/stamps-' . $clamped . '.png?v=2';
+}
+
 function gw_build_loyalty_class(array $creds): array
 {
     $logoUrl = $creds['appUrl'] . '/images/logo-diloch.jpg';
@@ -214,7 +220,15 @@ function gw_build_loyalty_class(array $creds): array
                 'defaultValue' => ['language' => 'es', 'value' => 'Logo de Avícola Diloch'],
             ],
         ],
-        'hexBackgroundColor' => '#C8102E',
+        'heroImage' => [
+            'sourceUri' => ['uri' => gw_hero_image_url($creds, 0)],
+            'contentDescription' => [
+                'defaultValue' => ['language' => 'es', 'value' => 'Tarjeta de sellos Avícola Diloch'],
+            ],
+        ],
+        'hexBackgroundColor' => '#FFC72C',
+        'accountNameLabel' => 'Cliente',
+        'accountIdLabel' => 'Código',
         'countryCode' => 'EC',
         'reviewStatus' => 'UNDER_REVIEW',
         'linksModuleData' => [
@@ -223,6 +237,11 @@ function gw_build_loyalty_class(array $creds): array
                     'uri' => $creds['appUrl'],
                     'description' => 'Ver mi tarjeta y promociones',
                     'id' => 'website',
+                ],
+                [
+                    'uri' => $creds['appUrl'] . '/#ubicaciones',
+                    'description' => 'Nuestras sucursales en Guayaquil',
+                    'id' => 'locations',
                 ],
             ],
         ],
@@ -253,6 +272,12 @@ function gw_build_loyalty_object(array $creds, array $customer): array
         'state' => 'ACTIVE',
         'accountName' => mb_substr((string)($customer['fullName'] ?? 'Cliente Diloch'), 0, 80),
         'accountId' => $fullCode,
+        'heroImage' => [
+            'sourceUri' => ['uri' => gw_hero_image_url($creds, $points)],
+            'contentDescription' => [
+                'defaultValue' => ['language' => 'es', 'value' => "Tarjeta Diloch: {$points} de {$pointsPerCard} sellos"],
+            ],
+        ],
         'barcode' => [
             'type' => 'QR_CODE',
             'value' => $qrUrl,
@@ -267,7 +292,9 @@ function gw_build_loyalty_object(array $creds, array $customer): array
         'secondaryLoyaltyPoints' => [
             'label' => $pendingTitle !== '' ? 'Premio' : 'Faltan',
             'balance' => [
-                'string' => $pendingTitle !== '' ? mb_substr($pendingTitle, 0, 20) : "{$remaining} sellos",
+                'string' => $pendingTitle !== ''
+                    ? mb_substr($pendingTitle, 0, 20)
+                    : ($remaining === 0 ? '¡Completa!' : "{$remaining} sellos"),
             ],
         ],
         'textModulesData' => [
@@ -332,15 +359,19 @@ function gw_sync_wallet_pass(PDO $pdo, int $walletId, bool $createIfMissing = fa
         $classId = gw_class_id($creds);
         $objectId = gw_object_id($creds, (string)$customer['accountCode']);
 
-        // 1) Asegurar que la LoyaltyClass exista
+        // 1) Asegurar que la LoyaltyClass exista y mantener actualizado su diseño visual
+        $clsPayload = json_encode(gw_build_loyalty_class($creds), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $clsCheck = gw_http_request('GET', $base . '/loyaltyClass/' . rawurlencode($classId), $authHeaders);
         if ($clsCheck['status'] === 404) {
-            $clsPayload = json_encode(gw_build_loyalty_class($creds), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             $clsCreate = gw_http_request('POST', $base . '/loyaltyClass', $authHeaders, (string)$clsPayload);
             if ($clsCreate['status'] < 200 || $clsCreate['status'] >= 300) {
                 return false;
             }
-        } elseif ($clsCheck['status'] < 200 || $clsCheck['status'] >= 300) {
+        } elseif ($clsCheck['status'] === 200) {
+            if ($createIfMissing) {
+                gw_http_request('PATCH', $base . '/loyaltyClass/' . rawurlencode($classId), $authHeaders, (string)$clsPayload);
+            }
+        } else {
             return false;
         }
 
