@@ -198,7 +198,7 @@ function gw_object_id(array $creds, string $accountCode): string
 function gw_hero_image_url(array $creds, int $points): string
 {
     $clamped = max(0, min(10, $points));
-    return $creds['appUrl'] . '/images/wallet-stamps/stamps-' . $clamped . '.png?v=2';
+    return $creds['appUrl'] . '/images/wallet-stamps/stamps-' . $clamped . '.png?v=3';
 }
 
 function gw_build_loyalty_class(array $creds): array
@@ -314,6 +314,20 @@ function gw_build_loyalty_object(array $creds, array $customer): array
     return $obj;
 }
 
+function gw_build_loyalty_class_patch(array $creds): array
+{
+    $full = gw_build_loyalty_class($creds);
+    unset($full['id'], $full['reviewStatus'], $full['countryCode']);
+    return $full;
+}
+
+function gw_build_loyalty_object_patch(array $creds, array $customer): array
+{
+    $full = gw_build_loyalty_object($creds, $customer);
+    unset($full['id'], $full['classId']);
+    return $full;
+}
+
 function gw_load_customer_pass_data(PDO $pdo, int $walletId): ?array
 {
     $st = $pdo->prepare(
@@ -334,22 +348,33 @@ function gw_load_customer_pass_data(PDO $pdo, int $walletId): ?array
  * Sincroniza la clase y el objeto Loyalty en Google Wallet REST API.
  * Seguro de llamar después de cualquier compra o canje (nunca lanza error fatal al flujo principal).
  */
-function gw_sync_wallet_pass(PDO $pdo, int $walletId, bool $createIfMissing = false): bool
+function gw_sync_wallet_pass(PDO $pdo, int $walletId, bool $createIfMissing = false, ?array &$debug = null): bool
 {
+    $dbg = ['token' => false, 'classHttp' => 0, 'objectHttp' => 0];
     try {
         $creds = gw_credentials();
         if ($creds === null || !function_exists('openssl_sign')) {
+            if ($debug !== null) {
+                $debug = $dbg;
+            }
             return false;
         }
         $customer = gw_load_customer_pass_data($pdo, $walletId);
         if ($customer === null) {
+            if ($debug !== null) {
+                $debug = $dbg;
+            }
             return false;
         }
 
         $token = gw_get_access_token($creds);
         if ($token === null) {
+            if ($debug !== null) {
+                $debug = $dbg;
+            }
             return false;
         }
+        $dbg['token'] = true;
 
         $authHeaders = [
             'Authorization: Bearer ' . $token,
@@ -360,35 +385,62 @@ function gw_sync_wallet_pass(PDO $pdo, int $walletId, bool $createIfMissing = fa
         $objectId = gw_object_id($creds, (string)$customer['accountCode']);
 
         // 1) Asegurar que la LoyaltyClass exista y mantener actualizado su diseño visual
-        $clsPayload = json_encode(gw_build_loyalty_class($creds), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $clsCheck = gw_http_request('GET', $base . '/loyaltyClass/' . rawurlencode($classId), $authHeaders);
         if ($clsCheck['status'] === 404) {
+            $clsPayload = json_encode(gw_build_loyalty_class($creds), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             $clsCreate = gw_http_request('POST', $base . '/loyaltyClass', $authHeaders, (string)$clsPayload);
+            $dbg['classHttp'] = $clsCreate['status'];
             if ($clsCreate['status'] < 200 || $clsCreate['status'] >= 300) {
+                if ($debug !== null) {
+                    $debug = $dbg;
+                }
                 return false;
             }
         } elseif ($clsCheck['status'] === 200) {
+            $dbg['classHttp'] = 200;
             if ($createIfMissing) {
-                gw_http_request('PATCH', $base . '/loyaltyClass/' . rawurlencode($classId), $authHeaders, (string)$clsPayload);
+                $clsPatchPayload = json_encode(gw_build_loyalty_class_patch($creds), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $clsPatch = gw_http_request('PATCH', $base . '/loyaltyClass/' . rawurlencode($classId), $authHeaders, (string)$clsPatchPayload);
+                $dbg['classHttp'] = $clsPatch['status'];
             }
         } else {
+            $dbg['classHttp'] = $clsCheck['status'];
+            if ($debug !== null) {
+                $debug = $dbg;
+            }
             return false;
         }
 
         // 2) Actualizar si ya existe el LoyaltyObject, o crearlo si se solicita
-        $objPayload = json_encode(gw_build_loyalty_object($creds, $customer), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $objCheck = gw_http_request('GET', $base . '/loyaltyObject/' . rawurlencode($objectId), $authHeaders);
         if ($objCheck['status'] === 200) {
-            $patch = gw_http_request('PATCH', $base . '/loyaltyObject/' . rawurlencode($objectId), $authHeaders, (string)$objPayload);
+            $objPatchPayload = json_encode(gw_build_loyalty_object_patch($creds, $customer), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $patch = gw_http_request('PATCH', $base . '/loyaltyObject/' . rawurlencode($objectId), $authHeaders, (string)$objPatchPayload);
+            $dbg['objectHttp'] = $patch['status'];
+            if ($debug !== null) {
+                $debug = $dbg;
+            }
             return $patch['status'] >= 200 && $patch['status'] < 300;
         }
         if ($objCheck['status'] === 404 && $createIfMissing) {
+            $objPayload = json_encode(gw_build_loyalty_object($creds, $customer), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             $create = gw_http_request('POST', $base . '/loyaltyObject', $authHeaders, (string)$objPayload);
+            $dbg['objectHttp'] = $create['status'];
+            if ($debug !== null) {
+                $debug = $dbg;
+            }
             return $create['status'] >= 200 && $create['status'] < 300;
         }
 
+        $dbg['objectHttp'] = $objCheck['status'];
+        if ($debug !== null) {
+            $debug = $dbg;
+        }
         return false;
     } catch (Throwable) {
+        if ($debug !== null) {
+            $debug = $dbg;
+        }
         return false;
     }
 }
@@ -396,7 +448,7 @@ function gw_sync_wallet_pass(PDO $pdo, int $walletId, bool $createIfMissing = fa
 /**
  * Genera el enlace firmado "https://pay.google.com/gp/v/save/<JWT>" para el cliente.
  */
-function gw_generate_save_url(PDO $pdo, int $walletId): string
+function gw_generate_save_url(PDO $pdo, int $walletId, ?array &$debug = null): string
 {
     $creds = gw_credentials();
     if ($creds === null || !function_exists('openssl_sign')) {
@@ -408,7 +460,11 @@ function gw_generate_save_url(PDO $pdo, int $walletId): string
         throw new RuntimeException('Billetera de cliente no encontrada.');
     }
 
-    $synced = gw_sync_wallet_pass($pdo, $walletId, true);
+    $syncDbg = [];
+    $synced = gw_sync_wallet_pass($pdo, $walletId, true, $syncDbg);
+    if ($debug !== null) {
+        $debug = $syncDbg;
+    }
     $objectId = gw_object_id($creds, (string)$customer['accountCode']);
 
     $payload = $synced

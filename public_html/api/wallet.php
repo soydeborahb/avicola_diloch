@@ -106,9 +106,10 @@ if ($method === 'GET' && $action === 'google_wallet_link') {
     }
 
     try {
-        $saveUrl = gw_generate_save_url($pdo, (int)$wallet['id']);
-        write_audit_log($user['id'], 'GOOGLE_WALLET_LINK_CREATED', 'WALLET_ACCOUNT', (string)$wallet['id'], null, 'ADMIN', 'Generó enlace de Tarjeta en Google Wallet');
-        json_response(200, ['saveUrl' => $saveUrl]);
+        $syncDbg = [];
+        $saveUrl = gw_generate_save_url($pdo, (int)$wallet['id'], $syncDbg);
+        write_audit_log($user['id'], 'GOOGLE_WALLET_LINK_CREATED', 'WALLET_ACCOUNT', (string)$wallet['id'], $syncDbg, 'ADMIN', 'Generó enlace de Tarjeta en Google Wallet');
+        json_response(200, ['saveUrl' => $saveUrl, 'sync' => $syncDbg]);
     } catch (Throwable $e) {
         json_error(500, $e->getMessage() ?: 'No se pudo generar la tarjeta de Google Wallet.');
     }
