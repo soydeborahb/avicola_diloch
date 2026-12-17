@@ -17,6 +17,37 @@ function gw_base64url_encode(string $data): string
     return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
 }
 
+function gw_find_key_file(array $cfg): ?string
+{
+    $candidates = [];
+    $configured = trim((string)($cfg['google_wallet_key_file'] ?? ''));
+    if ($configured !== '') {
+        $candidates[] = $configured;
+    }
+    $candidates[] = __DIR__ . '/google-wallet-key.json';
+    $globbed = glob(__DIR__ . '/*.json');
+    if (is_array($globbed)) {
+        foreach ($globbed as $f) {
+            $candidates[] = $f;
+        }
+    }
+
+    foreach (array_unique($candidates) as $path) {
+        if (!is_file($path) || !is_readable($path)) {
+            continue;
+        }
+        $raw = @file_get_contents($path);
+        if (!is_string($raw) || $raw === '') {
+            continue;
+        }
+        $json = json_decode($raw, true);
+        if (is_array($json) && !empty($json['client_email']) && !empty($json['private_key'])) {
+            return $path;
+        }
+    }
+    return null;
+}
+
 function gw_credentials(): ?array
 {
     static $cached = false;
@@ -26,20 +57,16 @@ function gw_credentials(): ?array
 
     $cfg = load_config();
     $issuerId = preg_replace('/\D+/', '', trim((string)($cfg['google_wallet_issuer_id'] ?? ''))) ?? '';
-    $keyFile = trim((string)($cfg['google_wallet_key_file'] ?? (__DIR__ . '/google-wallet-key.json')));
     $classSuffix = preg_replace('/[^A-Za-z0-9._-]/', '_', trim((string)($cfg['google_wallet_class_suffix'] ?? 'avicola_diloch_fidelizacion_v1'))) ?? 'avicola_diloch_fidelizacion_v1';
 
-    if ($issuerId === '' || $keyFile === '' || !is_file($keyFile) || !is_readable($keyFile)) {
+    $keyFile = gw_find_key_file($cfg);
+    if ($issuerId === '' || $keyFile === null) {
         $cached = null;
         return null;
     }
 
     $raw = @file_get_contents($keyFile);
-    if (!is_string($raw) || $raw === '') {
-        $cached = null;
-        return null;
-    }
-    $json = json_decode($raw, true);
+    $json = is_string($raw) ? json_decode($raw, true) : null;
     if (!is_array($json) || empty($json['client_email']) || empty($json['private_key'])) {
         $cached = null;
         return null;

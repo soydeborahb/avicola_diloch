@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css?v=12">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=17" defer></script>
+  <script src="js/app.js?v=18" defer></script>
 </head>
 <body>
 
@@ -213,9 +213,6 @@
           <div class="dots" id="myDots"></div>
         </div>
         <div id="rewBox" style="margin-top:18px;max-width:560px"></div>
-        <h2 style="margin-top:30px">Tu código QR</h2>
-        <p>Muéstralo en caja (<b id="myCodeLabel">-</b>). Nuestro equipo lo escanea y tu punto se suma al instante.</p>
-        <div id="qr"></div>
         <div class="gwallet-wrap" id="googleWalletWrap" hidden>
           <button type="button" class="btn gwallet-btn" id="googleWalletBtn" data-act="google-wallet">
             <span class="gwallet-icon" aria-hidden="true">
@@ -230,6 +227,9 @@
           </button>
           <p class="small" style="margin:6px 0 0">Guarda tu Tarjeta Diloch en tu celular. Tus sellos se actualizarán automáticamente con cada compra.</p>
         </div>
+        <h2 style="margin-top:30px">Tu código QR</h2>
+        <p>Muéstralo en caja (<b id="myCodeLabel">-</b>). Nuestro equipo lo escanea y tu punto se suma al instante.</p>
+        <div id="qr"></div>
       </section>
 
       <section class="pane" id="p-mis-ubicaciones">
