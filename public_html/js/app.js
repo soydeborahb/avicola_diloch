@@ -2337,12 +2337,12 @@
     if (homeNav) {
       homeNav.innerHTML = state.user
         ? '<a href="#ubicaciones">Ubicaciones</a><a class="cta" href="' + panelHref + '">' + panelLabel + '</a><a href="#salir">Salir</a>'
-        : '<a href="#ubicaciones">Ubicaciones</a><a class="cta" href="#ingresar">Iniciar sesión</a>';
+        : '<a href="#ubicaciones">Ubicaciones</a><a class="cta" href="#ingresar">Ingresar</a>';
     }
     if (locNav) {
       locNav.innerHTML = state.user
         ? '<a href="#inicio">Inicio</a><a class="cta" href="' + panelHref + '">' + panelLabel + '</a><a href="#salir">Salir</a>'
-        : '<a href="#inicio">Inicio</a><a class="cta" href="#ingresar">Iniciar sesión</a>';
+        : '<a href="#inicio">Inicio</a><a class="cta" href="#ingresar">Ingresar</a>';
     }
   }
 
