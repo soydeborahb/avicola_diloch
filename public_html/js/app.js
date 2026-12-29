@@ -42,8 +42,8 @@
   var DEFAULT_SITE_SETTINGS = {
     promo_banner_enabled: "0",
     promo_banner_text: "",
-    whatsapp_number: "",
-    whatsapp_message: "Hola Avícola Diloch, quiero hacer un pedido.",
+    whatsapp_number: "593963914531",
+    whatsapp_message: "Holaa😊, quiero comprar en la sucursal...",
     support_email: "soporte@avicoladiloch.com"
   };
 
@@ -1340,7 +1340,7 @@
     } else if (num.length === 9 && num.charAt(0) === "9") {
       num = "593" + num;
     }
-    var msg = customText || (state.siteSettings && state.siteSettings.whatsapp_message) || "Hola Avícola Diloch, quiero hacer un pedido.";
+    var msg = customText || (state.siteSettings && state.siteSettings.whatsapp_message) || "Holaa😊, quiero comprar en la sucursal...";
     return "https://wa.me/" + num + "?text=" + encodeURIComponent(msg);
   }
 
@@ -1395,7 +1395,7 @@
           : "";
         var priceText = Number(p.price_cents || 0) > 0 ? money(p.price_cents) : "";
         var oldText = Number(p.original_price_cents || 0) > 0 ? money(p.original_price_cents) : "";
-        var promoWa = waUrl("Hola Avícola Diloch, quiero pedir la promoción: " + p.title + (priceText ? " (" + priceText + ")" : ""));
+        var promoWa = waUrl("Holaa😊, quiero pedir la promoción " + p.title + (priceText ? " (" + priceText + ")" : "") + " en la sucursal...");
         var waAction = promoWa
           ? '<a class="btn sm wa-btn" href="' + esc(promoWa) + '" target="_blank" rel="noopener noreferrer">📲 Pedir por WhatsApp</a>'
           : "";

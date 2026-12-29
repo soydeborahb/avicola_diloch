@@ -1300,13 +1300,7 @@ if ($method === 'GET' && $action === 'site_config') {
     $promotions = [];
 
     try {
-        $rows = $pdo->query('SELECT setting_key, setting_value FROM site_settings')->fetchAll();
-        foreach ($rows as $row) {
-            $k = (string)($row['setting_key'] ?? '');
-            if (array_key_exists($k, $siteSettings)) {
-                $siteSettings[$k] = (string)($row['setting_value'] ?? '');
-            }
-        }
+        $siteSettings = load_site_settings($pdo);
         $promotions = $pdo->query(
             'SELECT id, title, description, price_cents, original_price_cents, badge_text, image_url, sort_order, is_active, created_at
              FROM promotions

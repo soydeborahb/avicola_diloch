@@ -255,22 +255,31 @@ function default_site_settings(): array
     return [
         'promo_banner_enabled' => '0',
         'promo_banner_text' => '',
-        'whatsapp_number' => '',
-        'whatsapp_message' => 'Hola Avícola Diloch, quiero hacer un pedido.',
+        'whatsapp_number' => '593963914531',
+        'whatsapp_message' => 'Holaa😊, quiero comprar en la sucursal...',
         'support_email' => 'soporte@avicoladiloch.com',
     ];
 }
 
 function load_site_settings(PDO $pdo): array
 {
-    $settings = default_site_settings();
+    $defaults = default_site_settings();
+    $settings = $defaults;
     try {
         $rows = $pdo->query('SELECT setting_key, setting_value FROM site_settings')->fetchAll();
         foreach ($rows as $row) {
             $k = (string)($row['setting_key'] ?? '');
-            if (array_key_exists($k, $settings)) {
-                $settings[$k] = (string)($row['setting_value'] ?? '');
+            $v = (string)($row['setting_value'] ?? '');
+            if (!array_key_exists($k, $settings)) {
+                continue;
             }
+            if ($k === 'whatsapp_number' && trim($v) === '') {
+                continue;
+            }
+            if ($k === 'whatsapp_message' && (trim($v) === '' || $v === 'Hola Avícola Diloch, quiero hacer un pedido.')) {
+                continue;
+            }
+            $settings[$k] = $v;
         }
     } catch (Throwable) {
         // Tabla aún no migrada: devolver valores por defecto seguros
