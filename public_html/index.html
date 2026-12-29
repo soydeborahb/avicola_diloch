@@ -28,9 +28,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20">
+  <link rel="stylesheet" href="css/styles.css?v=21">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=30" defer></script>
+  <script src="js/app.js?v=31" defer></script>
 </head>
 <body>
 
@@ -477,6 +477,23 @@
           <div class="big"><span id="pn">0</span> / 10</div>
           <div class="prog"><i id="pb"></i></div>
           <p id="pt"></p>
+          <div class="row" id="pwaInstallRow" style="margin-top:12px">
+            <button type="button" class="btn sm" id="pwaInstallBtn" data-act="pwa-install">📲 Instalar App en mi celular</button>
+          </div>
+        </div>
+        <div class="card ref-card" id="refBox" style="margin-top:18px" hidden>
+          <div class="ref-head">
+            <div>
+              <span class="promo-kicker" style="background:var(--green);margin-bottom:6px">🤝 Invita y gana</span>
+              <h3 style="margin:0">Invita a un amigo y gana +1 sello gratis</h3>
+              <p class="small" style="margin:4px 0 0">Cuando tu amigo se registre con tu enlace y haga su primera compra desde $10, recibes <b>+1 sello automático</b>.</p>
+            </div>
+            <div class="ref-stats" id="refStatsBadge">0 invitados</div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <a class="btn sm wa-btn" id="refWaBtn" href="#" target="_blank" rel="noopener noreferrer">💬 Invitar por WhatsApp</a>
+            <button type="button" class="btn sm" data-act="copy-ref">📋 Copiar mi enlace</button>
+          </div>
         </div>
         <h2 style="margin-top:30px">Historial de consumos</h2>
         <div class="wrap">
@@ -530,6 +547,7 @@
         <form class="card" data-form="profile" style="max-width:520px">
           <label for="e1">Nombre completo</label><input id="e1" required>
           <label for="e2">Celular <small>(opcional)</small></label><input id="e2" type="tel">
+          <label for="eBirth">Fecha de cumpleaños <small>(opcional · para sorpresas en tu mes 🎂)</small></label><input id="eBirth" type="date">
           <label for="eTax">Cédula o RUC (vincula tus facturas SRI automáticamente)</label><input id="eTax" inputmode="numeric" maxlength="13" placeholder="Ej. 0912345678">
           <label for="e3">Correo</label><input id="e3" type="email" required>
           <div class="row"><button class="btn red" type="submit">Guardar cambios</button></div>
@@ -557,9 +575,11 @@
 
       <section class="pane" id="p-soporte">
         <h1>Soporte y Pedidos</h1>
-        <details><summary>¿Cómo gano puntos?</summary><p>Con cada compra de $10 o más sumas 1 punto. Muestra tu QR en caja.</p></details>
-        <details><summary>¿Qué pasa al llegar a 10 puntos?</summary><p>Tu tarjeta queda completa y puedes elegir y canjear tu premio en cualquier local.</p></details>
-        <details><summary>No me sumaron un punto</summary><p>Escríbenos con la fecha y el local de tu compra y lo revisamos.</p></details>
+        <div id="faqList">
+          <details><summary>¿Cómo gano puntos?</summary><p>Con cada compra de $10 o más sumas 1 punto. Muestra tu QR en caja.</p></details>
+          <details><summary>¿Qué pasa al llegar a 10 puntos?</summary><p>Tu tarjeta queda completa y puedes elegir y canjear tu premio en cualquier local.</p></details>
+          <details><summary>No me sumaron un punto</summary><p>Escríbenos con la fecha y el local de tu compra y lo revisamos.</p></details>
+        </div>
         <div class="row">
           <a class="btn wa-btn" id="supportWaBtn" href="#" target="_blank" rel="noopener noreferrer" hidden>💬 Escribir por WhatsApp</a>
           <a class="btn red" id="supportMailBtn" href="mailto:soporte@avicoladiloch.com">✉️ Escribir a soporte</a>
@@ -608,6 +628,33 @@
       <section class="pane" id="a-admin">
         <h1>Resumen e Indicadores</h1>
         <div class="err" id="adminErr"></div>
+        <div class="filters" style="margin-bottom:18px">
+          <div>
+            <label for="ovPeriod">Período</label>
+            <select id="ovPeriod">
+              <option value="all">Todo el historial</option>
+              <option value="today">Hoy</option>
+              <option value="week">Últimos 7 días</option>
+              <option value="month">Este mes</option>
+              <option value="custom">Rango personalizado</option>
+            </select>
+          </div>
+          <div id="ovFromWrap" hidden>
+            <label for="ovFrom">Desde</label>
+            <input id="ovFrom" type="date">
+          </div>
+          <div id="ovToWrap" hidden>
+            <label for="ovTo">Hasta</label>
+            <input id="ovTo" type="date">
+          </div>
+          <div>
+            <label for="ovBranch">Sucursal</label>
+            <select id="ovBranch"><option value="ALL">Todas las sucursales</option></select>
+          </div>
+          <div class="filter-actions">
+            <button type="button" class="btn sm" data-act="export-sales">📥 Exportar Ventas CSV</button>
+          </div>
+        </div>
         <div class="grid" id="kpis"></div>
 
         <div class="charts">
@@ -635,6 +682,7 @@
       <!-- CAJA (IMPORTACIÓN XML SRI + RESPALDO MANUAL) -->
       <section class="pane" id="a-caja">
         <h1>Caja · Facturas XML del SRI</h1>
+        <div class="caja-today-bar" id="cajaTodayBar" hidden></div>
 
         <div class="card" style="max-width:780px">
           <p>
@@ -698,9 +746,19 @@
       <section class="pane" id="a-clientes">
         <h1>Clientes</h1>
         <div class="filters" style="margin-bottom:16px">
-          <div style="max-width:420px">
+          <div style="max-width:340px">
             <label for="qs">Buscar</label>
             <input id="qs" placeholder="Nombre, cédula/RUC, correo, celular o código">
+          </div>
+          <div style="max-width:270px">
+            <label for="clientFilter">Filtro de retención</label>
+            <select id="clientFilter">
+              <option value="all">Todos los clientes</option>
+              <option value="near">🔥 Cerca del premio (8–9 sellos)</option>
+              <option value="ready">🎁 Con premio / Tarjeta llena</option>
+              <option value="inactive">⏰ Inactivos (+30 días sin comprar)</option>
+              <option value="birthday">🎂 Cumpleaños este mes</option>
+            </select>
           </div>
           <div class="filter-actions">
             <button type="button" class="btn sm" data-act="export-clients">📥 Exportar Clientes CSV (Excel)</button>
@@ -740,6 +798,7 @@
           <button type="button" data-sitio="banner">📢 Banner y WhatsApp</button>
           <button type="button" data-sitio="sucursales">📍 Horarios y Sucursales</button>
           <button type="button" data-sitio="precios">💲 Precios internos</button>
+          <button type="button" data-sitio="faqs">❓ Preguntas (FAQ)</button>
         </div>
 
         <!-- SUBPESTAÑA 1: PROMOCIONES LLAMATIVAS CON IMAGEN -->
@@ -804,6 +863,20 @@
               <div id="adminPromosList" class="admin-promos-list"></div>
             </div>
           </div>
+
+          <form class="card" data-form="notify_promo" id="notifyPromoForm" style="max-width:740px;margin-top:22px">
+            <h3>📣 Notificar promoción a clientes (GRATIS)</h3>
+            <p class="small" style="margin-top:0">Envía un aviso instantáneo a quienes guardaron su Tarjeta Diloch en <b>Google Wallet</b> y/o por correo a quienes activaron avisos de promociones.</p>
+            <label for="npTitle">Título del aviso</label>
+            <input id="npTitle" placeholder="Ej. 🔥 ¡Promo de fin de semana en Avícola Diloch!" required maxlength="80">
+            <label for="npMsg">Mensaje corto</label>
+            <textarea id="npMsg" rows="2" placeholder="Ej. Combo familiar desde $15 en nuestras 3 sucursales o por WhatsApp." required maxlength="300"></textarea>
+            <div class="row" style="margin-top:12px">
+              <label class="check-inline"><input id="npWallet" type="checkbox" checked> Push gratis a Google Wallet</label>
+              <label class="check-inline"><input id="npEmail" type="checkbox"> Correo a clientes suscritos</label>
+            </div>
+            <div class="row"><button class="btn red" type="submit" id="npBtn">📣 Enviar aviso ahora</button></div>
+          </form>
         </div>
 
         <!-- SUBPESTAÑA 2: BANNER PROMOCIONAL Y WHATSAPP -->
@@ -884,6 +957,38 @@
                   <tbody id="adminProductsTb"></tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        </div>
+        <!-- SUBPESTAÑA 5: PREGUNTAS FRECUENTES (FAQ) -->
+        <div class="subpane" id="sitio-faqs">
+          <div class="grid2">
+            <form class="card" data-form="faq_save" id="faqForm">
+              <h3 id="faqFormTitle">Agregar pregunta frecuente</h3>
+              <p class="small" style="margin-top:0">Aparecen en la pestaña <b>Soporte</b> de todos tus clientes.</p>
+              <input type="hidden" id="fqId" value="0">
+              <label for="fqQ">Pregunta</label>
+              <input id="fqQ" placeholder="Ej. ¿Hacen entregas a domicilio?" required maxlength="200">
+              <label for="fqA">Respuesta</label>
+              <textarea id="fqA" rows="3" placeholder="Ej. Sí, puedes coordinar tu pedido por WhatsApp o retirar en local." required maxlength="1200"></textarea>
+              <div class="grid2" style="gap:12px">
+                <div>
+                  <label for="fqSort">Orden</label>
+                  <input id="fqSort" type="number" min="0" value="0">
+                </div>
+                <div style="display:flex;align-items:flex-end;padding-bottom:6px">
+                  <label class="check-inline"><input id="fqActive" type="checkbox" checked> Visible en Soporte</label>
+                </div>
+              </div>
+              <div class="row">
+                <button class="btn red" type="submit">Guardar pregunta</button>
+                <button class="btn ghost" type="button" data-act="faq-reset" id="faqCancelBtn" hidden>Cancelar edición</button>
+              </div>
+            </form>
+
+            <div class="card">
+              <h3>Preguntas configuradas</h3>
+              <div id="adminFaqsList" class="admin-promos-list"></div>
             </div>
           </div>
         </div>
@@ -1174,6 +1279,20 @@
       <p><b>3. Uso personal:</b> Los sellos y premios no equivalen a dinero en efectivo, no admiten recargas externas ni transferencias entre cuentas de clientes.</p>
       <p><b>4. Pedidos y promociones:</b> Este sitio web muestra promociones vigentes para pedidos presenciales en local o por WhatsApp; no procesa cobros ni pagos con tarjeta en línea.</p>
       <p><b>5. Modificaciones:</b> Avícola Diloch podrá actualizar premios vigentes, horarios o promociones informándolo en la plataforma.</p>
+    </div>
+  </div>
+</div>
+
+<div class="modal-back" id="installModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="installTitle" style="max-width:460px">
+    <div class="modal-head">
+      <h2 id="installTitle" style="margin:0">📲 Instalar Avícola Diloch</h2>
+      <button type="button" class="btn sm ghost" id="installClose" aria-label="Cerrar">✕ Cerrar</button>
+    </div>
+    <p class="small" style="margin-top:0">Guarda tu Tarjeta Diloch como app en la pantalla principal de tu celular (gratis y sin ocupar espacio):</p>
+    <div class="install-steps">
+      <div class="install-step"><b>En iPhone (Safari):</b><br>1. Toca el botón <b>Compartir</b> (cuadro con flecha hacia arriba ⬆️) en la barra inferior.<br>2. Baja y toca <b>"Agregar a inicio"</b> → <b>Agregar</b>.</div>
+      <div class="install-step"><b>En Android (Chrome):</b><br>1. Toca el menú <b>⋮</b> arriba a la derecha.<br>2. Toca <b>"Instalar app"</b> o <b>"Agregar a la pantalla principal"</b>.</div>
     </div>
   </div>
 </div>

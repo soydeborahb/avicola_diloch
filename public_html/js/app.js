@@ -1288,15 +1288,86 @@
     return h;
   }
 
+  function parseScheduleTimeToMin(str) {
+    var m = /(\d{1,2}):(\d{2})\s*(a\.?\s*m\.?|p\.?\s*m\.?)?/i.exec(String(str || ""));
+    if (!m) return null;
+    var h = parseInt(m[1], 10);
+    var min = parseInt(m[2], 10);
+    var ap = (m[3] || "").toLowerCase().replace(/\s+|\./g, "");
+    if (ap === "pm" && h < 12) h += 12;
+    if (ap === "am" && h === 12) h = 0;
+    return h * 60 + min;
+  }
+
+  function getEcuadorNowParts() {
+    try {
+      var fmt = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Guayaquil",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      });
+      var parts = fmt.formatToParts(new Date());
+      var wdMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+      var wd = 1, hh = 12, mm = 0;
+      parts.forEach(function (p) {
+        if (p.type === "weekday" && wdMap[p.value] !== undefined) wd = wdMap[p.value];
+        if (p.type === "hour") hh = parseInt(p.value, 10) % 24;
+        if (p.type === "minute") mm = parseInt(p.value, 10);
+      });
+      return { day: wd, minutes: hh * 60 + mm };
+    } catch (e) {
+      var d = new Date(Date.now() - 5 * 3600000);
+      return { day: d.getUTCDay(), minutes: d.getUTCHours() * 60 + d.getUTCMinutes() };
+    }
+  }
+
+  function branchOpenStatus(schedule) {
+    var raw = String(schedule || "").trim();
+    if (!raw) return null;
+    var dayMap = { dom: 0, lun: 1, mar: 2, mie: 3, mié: 3, jue: 4, vie: 5, sab: 6, sáb: 6 };
+    var now = getEcuadorNowParts();
+    var segments = raw.split(/\s*[·|\/;]\s*/);
+    var parsedAny = false;
+    for (var i = 0; i < segments.length; i++) {
+      var seg = segments[i].trim();
+      var dm = /(dom|lun|mar|mi[eé]|jue|vie|s[aá]b)(?:\s*(?:a|-|–)\s*(dom|lun|mar|mi[eé]|jue|vie|s[aá]b))?/i.exec(seg);
+      var tm = /(\d{1,2}:\d{2}\s*(?:a\.?\s*m\.?|p\.?\s*m\.?)?)\s*(?:–|-|a)\s*(\d{1,2}:\d{2}\s*(?:a\.?\s*m\.?|p\.?\s*m\.?)?)/i.exec(seg);
+      if (!dm || !tm) continue;
+      var d1 = dayMap[dm[1].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")];
+      var d2 = dm[2] ? dayMap[dm[2].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")] : d1;
+      var openMin = parseScheduleTimeToMin(tm[1]);
+      var closeMin = parseScheduleTimeToMin(tm[2]);
+      if (d1 === undefined || d2 === undefined || openMin === null || closeMin === null) continue;
+      parsedAny = true;
+      var inDay = d1 <= d2 ? (now.day >= d1 && now.day <= d2) : (now.day >= d1 || now.day <= d2);
+      if (inDay) {
+        if (now.minutes >= openMin && now.minutes < closeMin) {
+          return { open: true, label: "🟢 Abierto ahora · Cierra " + tm[2].trim() };
+        }
+        return { open: false, label: "🔴 Cerrado ahora" };
+      }
+    }
+    return parsedAny ? { open: false, label: "🔴 Cerrado hoy" } : null;
+  }
+
   function renderBranchesAndProducts() {
     var html = state.branches.map(function (b) {
       var safeUrl = /^https:\/\/maps\.app\.goo\.gl\/|^https:\/\/(www\.)?google\.com\/maps/i.test(String(b.maps_url || ""))
         ? b.maps_url
         : "";
+      var st = branchOpenStatus(b.schedule);
+      var stHtml = st ? '<div class="open-pill ' + (st.open ? "open" : "closed") + '">' + esc(st.label) + "</div>" : "";
       var mapBtn = safeUrl
-        ? '<div class="row" style="margin-top:12px"><a class="btn sm" href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer">🗺️ Ver en Google Maps</a></div>'
+        ? '<a class="btn sm" href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer">🗺️ Google Maps</a>'
         : "";
-      return '<div class="card"><div class="pin">📍</div><h3>' + esc(b.name) + "</h3><p>" + esc(b.address) + "</p><p>" + esc(b.schedule).replace(/\s*·\s*/g, "<br>") + "</p>" + mapBtn + "</div>";
+      var brWa = waUrl("Holaa, quiero comprar en la sucursal " + b.name + "...");
+      var waBtn = brWa
+        ? '<a class="btn sm wa-btn" href="' + esc(brWa) + '" target="_blank" rel="noopener noreferrer">💬 WhatsApp</a>'
+        : "";
+      var btns = (mapBtn || waBtn) ? '<div class="row" style="margin-top:12px">' + mapBtn + waBtn + "</div>" : "";
+      return '<div class="card"><div class="pin">📍</div>' + stHtml + "<h3>" + esc(b.name) + "</h3><p>" + esc(b.address) + "</p><p>" + esc(b.schedule).replace(/\s*·\s*/g, "<br>") + "</p>" + btns + "</div>";
     }).join("");
     $$(".locs").forEach(function (el) { el.innerHTML = html; });
 
@@ -1309,13 +1380,14 @@
       if (prev && Array.from(sel.options).some(function (o) { return o.value === prev; })) sel.value = prev;
     });
 
-    var accB = $("#accBranch");
-    if (accB) {
-      var prevA = accB.value || "ALL";
-      accB.innerHTML = '<option value="ALL">Todas las sucursales</option>' +
+    ["accBranch", "ovBranch"].forEach(function (id) {
+      var selB = $("#" + id);
+      if (!selB) return;
+      var prevA = selB.value || "ALL";
+      selB.innerHTML = '<option value="ALL">Todas las sucursales</option>' +
         state.branches.map(function (b) { return '<option value="' + esc(b.id) + '">' + esc(b.name) + "</option>"; }).join("");
-      accB.value = prevA;
-    }
+      selB.value = prevA;
+    });
   }
 
   function renderQr(containerId, text, size) {
@@ -1449,6 +1521,14 @@
       $("#legalSupportEmail").textContent = mail;
     }
 
+    // Preguntas frecuentes (Soporte) dinámicas
+    var faqList = $("#faqList");
+    if (faqList && Array.isArray(state.faqs) && state.faqs.length > 0) {
+      faqList.innerHTML = state.faqs.map(function (fq) {
+        return "<details><summary>" + esc(fq.question) + "</summary><p>" + esc(fq.answer) + "</p></details>";
+      }).join("");
+    }
+
     var hashNow = (location.hash || "#inicio").slice(1).split("?")[0];
     updateWhatsAppFloatVisibility(ADM.indexOf(hashNow) > -1);
   }
@@ -1527,6 +1607,7 @@
       }
       if (Array.isArray(data.promotions)) state.promotions = data.promotions;
       if (Array.isArray(data.rewardOptions)) state.rewardOptions = data.rewardOptions;
+      if (Array.isArray(data.faqs)) state.faqs = data.faqs;
       if (data.googleClientId) state.googleClientId = String(data.googleClientId).trim();
       state.pointsPerCard = data.pointsPerCard || 10;
       state.minPurchaseDollars = data.minPurchaseDollars || 10;
@@ -1565,7 +1646,15 @@
 
       var boxHtml = "";
       if (data.pendingRedemption) {
-        boxHtml = '<div class="card"><h3>Premio elegido</h3><p><b>' + esc(data.pendingRedemption.reward_title) + '</b> · Código: <code>' + esc(data.pendingRedemption.voucher_code) + '</code></p><p>Preséntate en cualquier sucursal. Cuando lo retires, tu tarjeta vuelve a empezar desde el punto 1.</p></div>';
+        boxHtml = '<div class="voucher-card">' +
+          '<span class="promo-kicker" style="background:var(--green);margin-bottom:6px">🎁 CUPÓN DE PREMIO LISTO</span>' +
+          "<h3>" + esc(data.pendingRedemption.reward_title) + "</h3>" +
+          '<div class="voucher-code-box">' + esc(data.pendingRedemption.voucher_code) + "</div>" +
+          '<p style="margin:6px 0">Muestra este cupón y tu QR (<b>' + esc(w ? w.qrPayload : "") + "</b>) en cualquiera de nuestras sucursales en Guayaquil. Al retirarlo, tu tarjeta vuelve a empezar desde 0.</p>" +
+          '<div class="row" style="margin-top:10px">' +
+          '<button type="button" class="btn sm red" data-act="copy-voucher" data-v="' + esc(data.pendingRedemption.voucher_code) + '">📋 Copiar código</button>' +
+          '<button type="button" class="btn sm ghost" data-act="print-report">🖨️ Guardar / Imprimir</button>' +
+          "</div></div>";
       } else if (pts >= total) {
         boxHtml = '<div class="card"><h3>¡Completaste tu tarjeta! 🎉</h3><p>Elige tu premio:</p><div class="row">' +
           data.rewardOptions.map(function (o) {
@@ -1575,6 +1664,25 @@
         boxHtml = "<p>Te faltan <b>" + (total - pts) + "</b> puntos para tu premio. Cada compra desde $" + esc(data.minPurchaseDollars) + " suma 1.</p>";
       }
       $("#rewBox").innerHTML = boxHtml;
+
+      // Tarjeta de referidos en panel cliente
+      if ($("#refBox") && w && w.qrPayload) {
+        var refLink = location.href.split("#")[0].split("?")[0] + "?ref=" + encodeURIComponent(w.qrPayload) + "#registro";
+        state.myRefLink = refLink;
+        var rs = data.referralStats || { invitedCount: 0, rewardedCount: 0 };
+        $("#refBox").hidden = false;
+        if ($("#refStatsBadge")) {
+          $("#refStatsBadge").textContent = rs.invitedCount + " invitado(s) · +" + rs.rewardedCount + " sello(s)";
+        }
+        if ($("#refWaBtn")) {
+          var shareTxt = "¡Hola! Te invito a crear gratis tu Tarjeta Diloch de Avícola Diloch 🍗 Suma sellos en cada compra desde $10 y canjea pollo fresco o alitas gratis: " + refLink;
+          $("#refWaBtn").href = "https://wa.me/?text=" + encodeURIComponent(shareTxt);
+        }
+      }
+
+      // Ocultar botón Instalar App si ya corre instalada (standalone)
+      var isStandalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+      if ($("#pwaInstallRow")) $("#pwaInstallRow").style.display = isStandalone ? "none" : "flex";
 
       $("#hist").innerHTML = data.purchases.length
         ? data.purchases.map(function (p) {
@@ -1589,6 +1697,7 @@
 
       $("#e1").value = u.fullName || "";
       $("#e2").value = u.phone || "";
+      if ($("#eBirth")) $("#eBirth").value = u.birthDate || "";
       if ($("#eTax")) $("#eTax").value = u.taxId || "";
       $("#e3").value = u.email || "";
       $("#n1").checked = !!u.notifyPoints;
@@ -1706,13 +1815,8 @@
     if ($("#k1")) $("#k1").value = fullCode;
     if ($("#km1")) $("#km1").value = fullCode;
     if ($("#cfound")) $("#cfound").textContent = "Buscando " + fullCode + "...";
-    api("api/admin.php?action=client&code=" + encodeURIComponent(fullCode)).then(function (d) {
-      if ($("#cfound")) $("#cfound").textContent = "Cliente: " + d.client.fullName + " · " + d.client.points + "/10 puntos";
-      toast("QR escaneado: " + d.client.fullName + " (" + fullCode + ")");
-    }).catch(function () {
-      if ($("#cfound")) $("#cfound").textContent = "Código leído (" + fullCode + "), pero no encontramos ese cliente.";
-      toast("QR leído: " + fullCode);
-    });
+    lookupCajaClient(fullCode);
+    toast("QR escaneado: " + fullCode);
     return true;
   }
 
@@ -1855,8 +1959,107 @@
     }).catch(function () { $("#cdet").innerHTML = ""; });
   }
 
-  function renderAdminPanel(activeTab) {
+  function renderCajaTodayBar() {
+    var bar = $("#cajaTodayBar");
+    if (!bar || !state.adminData || !Array.isArray(state.adminData.todayBranchSummary)) return;
+    var curId = Number(($("#curB") && $("#curB").value) || 0);
+    var row = state.adminData.todayBranchSummary.filter(function (x) { return Number(x.branchId) === curId; })[0] || state.adminData.todayBranchSummary[0];
+    if (!row) { bar.hidden = true; return; }
+    bar.hidden = false;
+    bar.innerHTML =
+      "<span>🧾 Turno de hoy en <b>" + esc(row.branchName) + "</b>:</span>" +
+      '<span><span class="badge ok">' + esc(row.orderCount) + ' ventas</span> <span class="badge warn">' + esc(money(row.totalAmountCents)) + '</span> <span class="badge mute">+' + esc(row.totalPointsAwarded) + " sellos</span></span>";
+  }
+
+  function lookupCajaClient(code) {
+    var box = $("#cfound");
+    if (!box) return;
+    if (!code) { box.innerHTML = ""; return; }
+    api("api/admin.php?action=client&code=" + encodeURIComponent(code)).then(function (d) {
+      var c = d.client;
+      var html = "Cliente: <b>" + esc(c.fullName) + "</b> · <b>" + esc(c.points) + "/10 sellos</b>";
+      if (c.pendingRedemption) {
+        var deliverBtn = hasPerm("premios.entregar")
+          ? ' <button type="button" class="btn sm red" data-act="retire" data-v="' + esc(c.pendingRedemption.id) + '" style="margin-left:8px">🎁 Entregar premio ahora</button>'
+          : "";
+        html += '<div class="caja-alert-box ready">🎁 <b>¡Premio listo para retirar!</b> ' + esc(c.pendingRedemption.reward_title) + " (<code>" + esc(c.pendingRedemption.voucher_code) + "</code>)" + deliverBtn + "</div>";
+      } else if (Number(c.points) >= state.pointsPerCard) {
+        html += '<div class="caja-alert-box">⭐ <b>¡Tarjeta completa (10/10)!</b> El cliente ya puede elegir su premio gratis desde su celular.</div>';
+      }
+      box.innerHTML = html;
+    }).catch(function () {
+      box.textContent = "No encontramos ese código";
+    });
+  }
+
+  function renderAdminClientsTable() {
+    if (!state.adminData || !$("#ctb")) return;
+    var all = Array.isArray(state.adminData.clients) ? state.adminData.clients : [];
+    var mode = ($("#clientFilter") && $("#clientFilter").value) || "all";
+    var nowMs = Date.now();
+    var ecMonth = String((new Date(nowMs - 5 * 3600000)).getUTCMonth() + 1).padStart(2, "0");
+
+    var list = all.filter(function (c) {
+      var pts = Number(c.points || 0);
+      if (mode === "near") return pts >= 8 && pts < state.pointsPerCard && !c.pendingRewardTitle;
+      if (mode === "ready") return !!c.pendingRewardTitle || pts >= state.pointsPerCard;
+      if (mode === "inactive") {
+        var refDate = c.lastPurchaseAt || c.registeredAt;
+        if (!refDate) return true;
+        var s = String(refDate);
+        var ts = new Date(s.indexOf("T") === -1 && s.indexOf(" ") > -1 ? s.replace(" ", "T") + "Z" : s).getTime();
+        return !isNaN(ts) && (nowMs - ts) > 30 * 86400000;
+      }
+      if (mode === "birthday") {
+        return c.birthDate && String(c.birthDate).slice(5, 7) === ecMonth;
+      }
+      return true;
+    });
+
+    state.filteredClientsView = list;
+
+    $("#ctb").innerHTML = list.length
+      ? list.map(function (c) {
+          var pts = Number(c.points || 0);
+          var phoneDigits = String(c.phone || "").replace(/\D+/g, "");
+          if (phoneDigits.length === 10 && phoneDigits.charAt(0) === "0") phoneDigits = "593" + phoneDigits.slice(1);
+          else if (phoneDigits.length === 9 && phoneDigits.charAt(0) === "9") phoneDigits = "593" + phoneDigits;
+          var firstName = String(c.fullName || "").split(" ")[0] || "cliente";
+          var waText = c.pendingRewardTitle || pts >= state.pointsPerCard
+            ? "¡Hola " + firstName + "! 🎉 Ya completaste tu Tarjeta Diloch en Avícola Diloch. ¡Te esperamos para retirar tu premio gratis!"
+            : pts >= 8
+              ? "¡Hola " + firstName + "! 🍗 Solo te faltan " + (state.pointsPerCard - pts) + " sello(s) para completar tu Tarjeta Diloch y llevarte tu premio gratis."
+              : "¡Hola " + firstName + "! 🍗 Te saludamos de Avícola Diloch. Mira nuestras promociones vigentes en https://avicoladilochec.com";
+          var waLink = phoneDigits.length >= 10
+            ? ' <a class="btn sm wa-btn" href="https://wa.me/' + esc(phoneDigits) + "?text=" + encodeURIComponent(waText) + '" target="_blank" rel="noopener noreferrer" title="Escribir por WhatsApp">💬</a>'
+            : "";
+          var bdayIcon = (c.birthDate && String(c.birthDate).slice(5, 7) === ecMonth) ? " 🎂" : "";
+          return tr([
+            esc(c.accountCode), esc(c.fullName) + bdayIcon, esc(c.phone), esc(c.email),
+            esc(c.purchaseCount), money(c.totalSpentCents),
+            esc(c.points) + "/10" + (c.pendingRewardTitle ? " 🎁" : ""),
+            '<div class="staff-actions"><button type="button" class="btn sm" data-act="view" data-v="' + esc(c.accountCode) + '">Ver</button>' + waLink + "</div>"
+          ]);
+        }).join("")
+      : tr(["Sin clientes para este filtro", "", "", "", "", "", "", ""]);
+  }
+
+  function overviewFilterQuery() {
     var q = ($("#qs") && $("#qs").value) || "";
+    var period = ($("#ovPeriod") && $("#ovPeriod").value) || "all";
+    var from = ($("#ovFrom") && $("#ovFrom").value) || "";
+    var to = ($("#ovTo") && $("#ovTo").value) || "";
+    var br = ($("#ovBranch") && $("#ovBranch").value) || "ALL";
+    var parts = [];
+    if (q) parts.push("q=" + encodeURIComponent(q));
+    if (period) parts.push("period=" + encodeURIComponent(period));
+    if (period === "custom" && from) parts.push("dateFrom=" + encodeURIComponent(from));
+    if (period === "custom" && to) parts.push("dateTo=" + encodeURIComponent(to));
+    if (br && br !== "ALL") parts.push("branchId=" + encodeURIComponent(br));
+    return parts.length ? ("&" + parts.join("&")) : "";
+  }
+
+  function renderAdminPanel(activeTab) {
     $("#navResumen").style.display = hasPerm("resumen.ver") ? "flex" : "none";
     $("#navCaja").style.display = hasPerm("caja.operar") ? "flex" : "none";
     $("#navClientes").style.display = hasPerm("clientes.ver") ? "flex" : "none";
@@ -1883,7 +2086,7 @@
 
     if (!hasPerm("resumen.ver") && !hasPerm("clientes.ver")) return Promise.resolve();
 
-    return api("api/admin.php?action=overview" + (q ? "&q=" + encodeURIComponent(q) : "")).then(function (d) {
+    return api("api/admin.php?action=overview" + overviewFilterQuery()).then(function (d) {
       state.adminData = d;
       if ($("#adminErr")) {
         if (Array.isArray(d.schemaWarnings) && d.schemaWarnings.length > 0) {
@@ -1901,7 +2104,8 @@
       }
       if (Array.isArray(d.branches) && d.branches.length > 0) state.branches = d.branches;
       if (Array.isArray(d.products) && d.products.length > 0) state.products = d.products;
-      if ($("#curB").options.length === 0) renderBranchesAndProducts();
+      if ($("#curB").options.length === 0 || ($("#ovBranch") && $("#ovBranch").options.length <= 1)) renderBranchesAndProducts();
+      renderCajaTodayBar();
 
       $("#kpis").innerHTML = [
         ["Ventas totales", money(d.kpis.totalSalesCents), d.kpis.totalPurchases + " compras"],
@@ -1936,14 +2140,7 @@
           }).join("")
         : tr(["Sin compras aún", "", "", "", "", ""]);
 
-      $("#ctb").innerHTML = d.clients.map(function (c) {
-        return tr([
-          esc(c.accountCode), esc(c.fullName), esc(c.phone), esc(c.email),
-          esc(c.purchaseCount), money(c.totalSpentCents),
-          esc(c.points) + "/10" + (c.pendingRewardTitle ? " 🎁" : ""),
-          '<button type="button" class="btn sm" data-act="view" data-v="' + esc(c.accountCode) + '">Ver</button>'
-        ]);
-      }).join("");
+      renderAdminClientsTable();
 
       var canDeliver = hasPerm("premios.entregar");
       $("#pend").innerHTML = d.pendingRedemptions.length
@@ -2149,16 +2346,24 @@
           : '<p class="small">Aún no hay promociones creadas. Usa el formulario de la izquierda para subir la primera.</p>';
       }
 
-      // 3) Horarios por sucursal
+      // 3) Edición completa de sucursales (Nombre, Dirección, Horario, Maps y Estado)
       var branches = Array.isArray(d.branches) ? d.branches : [];
       if ($("#branchSchedulesWrap")) {
         $("#branchSchedulesWrap").innerHTML = branches.map(function (b) {
+          var isAct = Number(b.is_active) === 1;
           return '<form class="card" data-form="branch_schedule" data-bid="' + esc(b.id) + '">' +
-            "<h3>📍 " + esc(b.name) + "</h3>" +
-            '<p class="small" style="margin-top:0">' + esc(b.address) + "</p>" +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3>📍 ' + esc(b.name) + "</h3>" +
+            (isAct ? '<span class="badge ok">Activa</span>' : '<span class="badge mute">Oculta</span>') + "</div>" +
+            '<label>Nombre del local</label>' +
+            '<input name="name" value="' + esc(b.name || "") + '" maxlength="100" required>' +
+            '<label>Dirección</label>' +
+            '<input name="address" value="' + esc(b.address || "") + '" maxlength="200" required>' +
             '<label>Horario de atención</label>' +
             '<input name="schedule" value="' + esc(b.schedule || "") + '" maxlength="120" required>' +
-            '<div class="row"><button type="submit" class="btn sm red">Guardar horario</button></div>' +
+            '<label>Enlace Google Maps</label>' +
+            '<input name="mapsUrl" type="url" value="' + esc(b.maps_url || "") + '" maxlength="255" placeholder="https://maps.app.goo.gl/...">' +
+            '<label class="check-inline" style="margin-top:10px"><input type="checkbox" name="isActive"' + (isAct ? " checked" : "") + "> Sucursal visible en la web</label>" +
+            '<div class="row"><button type="submit" class="btn sm red">Guardar cambios</button></div>' +
             "</form>";
         }).join("");
       }
@@ -2178,6 +2383,23 @@
               ]);
             }).join("")
           : tr(["Sin productos registrados", "", "", "", ""]);
+      }
+
+      // 5) Preguntas Frecuentes (FAQ)
+      var faqs = Array.isArray(d.faqs) ? d.faqs : [];
+      if ($("#adminFaqsList")) {
+        $("#adminFaqsList").innerHTML = faqs.length
+          ? faqs.map(function (fq) {
+              var fSt = Number(fq.is_active) === 1 ? '<span class="badge ok">Visible</span>' : '<span class="badge mute">Oculta</span>';
+              return '<div class="faq-admin-item">' +
+                '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>' + esc(fq.question) + "</b>" + fSt + "</div>" +
+                '<p class="small" style="margin:6px 0 10px">' + esc(fq.answer) + "</p>" +
+                '<div class="staff-actions">' +
+                '<button type="button" class="btn sm" data-act="faq-edit" data-v="' + esc(fq.id) + '">✏️ Editar</button>' +
+                '<button type="button" class="btn sm ghost" data-act="faq-delete" data-v="' + esc(fq.id) + '">🗑️ Eliminar</button>' +
+                "</div></div>";
+            }).join("")
+          : '<p class="small">Sin preguntas frecuentes configuradas aún.</p>';
       }
     }).catch(function (err) {
       toast(err.message || "No se pudo cargar la configuración del sitio.");
@@ -2375,14 +2597,8 @@
     try { sessionStorage.removeItem("diloch_pending_cliente"); } catch (e) {}
     if ($("#k1")) $("#k1").value = pending;
     if ($("#km1")) $("#km1").value = pending;
-    if ($("#cfound")) {
-      api("api/admin.php?action=client&code=" + encodeURIComponent(pending)).then(function (d) {
-        $("#cfound").textContent = "Cliente: " + d.client.fullName + " · " + d.client.points + "/10 puntos";
-        toast("QR leído: " + d.client.fullName + " (" + pending + ")");
-      }).catch(function () {
-        $("#cfound").textContent = "No encontramos ese código";
-      });
-    }
+    lookupCajaClient(pending);
+    toast("QR leído: " + pending);
   }
 
   function closeMobileNavs() {
@@ -2623,6 +2839,11 @@
       return;
     }
 
+    if (e.target.id === "installClose" || e.target.id === "installModal") {
+      if ($("#installModal")) $("#installModal").hidden = true;
+      return;
+    }
+
     var b = e.target.closest("[data-act]");
     if (!b) {
       var pRow = e.target.closest("[data-purchase-id]");
@@ -2684,8 +2905,85 @@
         .finally(function () { state.busy = false; });
     } else if (act === "open-qr-scan") {
       openQrScanner();
+    } else if (act === "pwa-install") {
+      if (state.deferredInstallPrompt) {
+        state.deferredInstallPrompt.prompt();
+        state.deferredInstallPrompt.userChoice.finally(function () {
+          state.deferredInstallPrompt = null;
+        });
+      } else if ($("#installModal")) {
+        $("#installModal").hidden = false;
+      }
+    } else if (act === "copy-ref" && state.myRefLink) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(state.myRefLink).then(function () { toast("Enlace de invitación copiado"); }).catch(function () { window.prompt("Copia tu enlace:", state.myRefLink); });
+      } else {
+        window.prompt("Copia tu enlace:", state.myRefLink);
+      }
+    } else if (act === "copy-voucher" && val) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(function () { toast("Código " + val + " copiado"); }).catch(function () { toast("Código: " + val); });
+      } else {
+        toast("Código: " + val);
+      }
+    } else if (act === "export-sales") {
+      state.busy = true;
+      toast("Preparando reporte de ventas...");
+      api("api/admin.php?action=export_sales" + overviewFilterQuery()).then(function (d) {
+        var list = Array.isArray(d.sales) ? d.sales : [];
+        if (!list.length) { toast("No hay ventas en ese período para exportar."); return; }
+        downloadCsv(
+          "ventas-avicola-diloch-" + todayStr() + ".csv",
+          ["ID", "Fecha y Hora", "Sucursal", "Origen", "Factura SRI", "Código Cliente", "Cliente", "Cédula / RUC", "Producto", "Cant.", "Total ($)", "Sellos", "Nota"],
+          list.map(function (s) {
+            return [
+              s.id,
+              fmtDateTime(s.created_at),
+              s.branch_name || "",
+              s.source || "",
+              s.invoice_number || "",
+              "DILOCH-" + (s.account_code || ""),
+              s.customer_name || "",
+              s.tax_id || "",
+              s.product_name || "",
+              s.quantity || 1,
+              (Number(s.amount_cents || 0) / 100).toFixed(2),
+              s.points_awarded || 0,
+              s.note || ""
+            ];
+          })
+        );
+        toast("Reporte de ventas exportado (" + list.length + " registros)");
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    } else if (act === "faq-reset") {
+      if ($("#faqForm")) {
+        $("#faqForm").reset();
+        $("#fqId").value = "0";
+        $("#fqActive").checked = true;
+        $("#faqFormTitle").textContent = "Agregar pregunta frecuente";
+        if ($("#faqCancelBtn")) $("#faqCancelBtn").hidden = true;
+      }
+    } else if (act === "faq-edit" && state.siteAdminData) {
+      var fqItem = (state.siteAdminData.faqs || []).filter(function (x) { return String(x.id) === String(val); })[0];
+      if (!fqItem) return;
+      $("#fqId").value = fqItem.id;
+      $("#fqQ").value = fqItem.question || "";
+      $("#fqA").value = fqItem.answer || "";
+      $("#fqSort").value = fqItem.sort_order || 0;
+      $("#fqActive").checked = Number(fqItem.is_active) === 1;
+      $("#faqFormTitle").textContent = "Editar pregunta #" + fqItem.id;
+      if ($("#faqCancelBtn")) $("#faqCancelBtn").hidden = false;
+      $("#faqForm").scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (act === "faq-delete") {
+      if (!window.confirm("¿Eliminar esta pregunta frecuente?")) return;
+      state.busy = true;
+      api("api/admin.php?action=faq_delete", { method: "DELETE", body: JSON.stringify({ id: Number(val) }) })
+        .then(function () { toast("Pregunta eliminada"); loadSiteManager(); loadPublicConfig(); })
+        .catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
     } else if (act === "export-clients") {
-      var clientsList = (state.adminData && Array.isArray(state.adminData.clients)) ? state.adminData.clients : [];
+      var clientsList = Array.isArray(state.filteredClientsView) ? state.filteredClientsView : ((state.adminData && Array.isArray(state.adminData.clients)) ? state.adminData.clients : []);
       if (!clientsList.length) { toast("No hay clientes para exportar."); return; }
       downloadCsv(
         "clientes-avicola-diloch-" + todayStr() + ".csv",
@@ -2769,6 +3067,7 @@
         method: "POST", body: JSON.stringify({ redemptionId: Number(val), branchId: Number($("#curB").value) })
       }).then(function () {
         toast("Premio entregado. La tarjeta se reinició.");
+        if ($("#k1") && $("#k1").value.trim()) lookupCajaClient($("#k1").value.trim());
         return renderAdminPanel("premios");
       }).catch(function (err) { toast(err.message); })
         .finally(function () { state.busy = false; });
@@ -3073,11 +3372,9 @@
     if (e.target.id === "k1") {
       var code = e.target.value.trim();
       clearTimeout(lookupTimer);
-      if (!code) { $("#cfound").textContent = ""; return; }
+      if (!code) { $("#cfound").innerHTML = ""; return; }
       lookupTimer = setTimeout(function () {
-        api("api/admin.php?action=client&code=" + encodeURIComponent(code)).then(function (d) {
-          $("#cfound").textContent = "Cliente: " + d.client.fullName + " · " + d.client.points + "/10 puntos";
-        }).catch(function () { $("#cfound").textContent = "No encontramos ese código"; });
+        lookupCajaClient(code);
       }, 180);
     }
     if (e.target.id === "audUser") {
@@ -3095,6 +3392,14 @@
     if (e.target.id === "accMonth" || e.target.id === "accBranch") loadAccounting();
     if (e.target.id === "jeKind") syncAccountingDefaults();
     if (e.target.id === "audCat" || e.target.id === "audSuspicious") loadAudit();
+    if (e.target.id === "curB") renderCajaTodayBar();
+    if (e.target.id === "clientFilter") renderAdminClientsTable();
+    if (e.target.id === "ovPeriod" || e.target.id === "ovFrom" || e.target.id === "ovTo" || e.target.id === "ovBranch") {
+      var isCust = ($("#ovPeriod") && $("#ovPeriod").value === "custom");
+      if ($("#ovFromWrap")) $("#ovFromWrap").hidden = !isCust;
+      if ($("#ovToWrap")) $("#ovToWrap").hidden = !isCust;
+      renderAdminPanel("admin");
+    }
 
     if (e.target.dataset && e.target.dataset.staffRole) {
       var uid = Number(e.target.dataset.staffRole);
@@ -3187,6 +3492,8 @@
         return;
       }
       var regEmail = $("#r3").value.trim();
+      var storedRef = "";
+      try { storedRef = sessionStorage.getItem("diloch_ref_code") || ""; } catch (ex) {}
       state.busy = true;
       api("api/auth.php?action=register", {
         method: "POST",
@@ -3196,10 +3503,12 @@
           taxId: $("#rTax") ? $("#rTax").value.trim() : "",
           email: regEmail,
           password: $("#r4") ? $("#r4").value : "",
-          acceptedTerms: !$("#rTerms") || $("#rTerms").checked
+          acceptedTerms: !$("#rTerms") || $("#rTerms").checked,
+          refCode: storedRef
         })
       }).then(function (d) {
         if (d.user) {
+          try { sessionStorage.removeItem("diloch_ref_code"); } catch (ex) {}
           state.user = d.user;
           e.target.reset();
           toast("¡Bienvenido! Tu Tarjeta Diloch ya está lista.");
@@ -3218,15 +3527,19 @@
         $("#gTaxErr").classList.add("on");
         return;
       }
+      var gStoredRef = "";
+      try { gStoredRef = sessionStorage.getItem("diloch_ref_code") || ""; } catch (ex) {}
       state.busy = true;
       api("api/auth.php?action=complete_google_signup", {
         method: "POST",
         body: JSON.stringify({
           pendingToken: $("#gPendingToken").value,
           taxId: $("#gTaxInput").value.trim(),
-          acceptedTerms: !$("#gTerms") || $("#gTerms").checked
+          acceptedTerms: !$("#gTerms") || $("#gTerms").checked,
+          refCode: gStoredRef
         })
       }).then(function (d) {
+        try { sessionStorage.removeItem("diloch_ref_code"); } catch (ex) {}
         state.user = d.user;
         state.pendingGoogle = null;
         e.target.reset();
@@ -3282,6 +3595,7 @@
         body: JSON.stringify({
           fullName: $("#e1").value.trim(),
           phone: $("#e2").value.trim(),
+          birthDate: $("#eBirth") ? $("#eBirth").value : "",
           taxId: $("#eTax") ? $("#eTax").value.trim() : "",
           email: $("#e3").value.trim()
         })
@@ -3435,17 +3749,78 @@
 
     if (f === "branch_schedule") {
       var bidSched = Number(e.target.dataset.bid);
-      var schedVal = e.target.querySelector('input[name="schedule"]').value.trim();
+      var bNameEl = e.target.querySelector('input[name="name"]');
+      var bAddrEl = e.target.querySelector('input[name="address"]');
+      var bSchedEl = e.target.querySelector('input[name="schedule"]');
+      var bMapsEl = e.target.querySelector('input[name="mapsUrl"]');
+      var bActEl = e.target.querySelector('input[name="isActive"]');
       state.busy = true;
-      api("api/admin.php?action=branch_schedule", {
+      api("api/admin.php?action=branch_update", {
         method: "PUT",
-        body: JSON.stringify({ branchId: bidSched, schedule: schedVal })
+        body: JSON.stringify({
+          branchId: bidSched,
+          name: bNameEl ? bNameEl.value.trim() : undefined,
+          address: bAddrEl ? bAddrEl.value.trim() : undefined,
+          schedule: bSchedEl ? bSchedEl.value.trim() : "",
+          mapsUrl: bMapsEl ? bMapsEl.value.trim() : "",
+          isActive: bActEl ? bActEl.checked : true
+        })
       }).then(function () {
-        toast("Horario actualizado en vivo");
+        toast("Sucursal actualizada en vivo");
         loadSiteManager();
         loadPublicConfig();
       }).catch(function (err) { toast(err.message); })
         .finally(function () { state.busy = false; });
+    }
+
+    if (f === "faq_save") {
+      state.busy = true;
+      api("api/admin.php?action=faq_save", {
+        method: "POST",
+        body: JSON.stringify({
+          id: Number($("#fqId").value || 0),
+          question: $("#fqQ").value.trim(),
+          answer: $("#fqA").value.trim(),
+          sortOrder: Number($("#fqSort").value || 0),
+          isActive: $("#fqActive").checked
+        })
+      }).then(function () {
+        toast("Pregunta frecuente guardada");
+        $("#faqForm").reset();
+        $("#fqId").value = "0";
+        $("#fqActive").checked = true;
+        $("#faqFormTitle").textContent = "Agregar pregunta frecuente";
+        if ($("#faqCancelBtn")) $("#faqCancelBtn").hidden = true;
+        loadSiteManager();
+        loadPublicConfig();
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    }
+
+    if (f === "notify_promo") {
+      var sendW = $("#npWallet") && $("#npWallet").checked;
+      var sendE = $("#npEmail") && $("#npEmail").checked;
+      if (!sendW && !sendE) { toast("Marca al menos un canal (Google Wallet o Correo)."); return; }
+      if (!window.confirm("¿Enviar ahora esta notificación promocional a tus clientes?")) return;
+      state.busy = true;
+      if ($("#npBtn")) $("#npBtn").disabled = true;
+      api("api/admin.php?action=notify_promo", {
+        method: "POST",
+        body: JSON.stringify({
+          title: $("#npTitle").value.trim(),
+          message: $("#npMsg").value.trim(),
+          sendWallet: sendW,
+          sendEmail: sendE
+        })
+      }).then(function (r) {
+        var parts = [];
+        if (sendW) parts.push("Google Wallet: " + (r.walletOk ? "Enviado ✅" : "No enviado"));
+        if (sendE) parts.push("Correos: " + (r.emailsSent || 0));
+        toast("Aviso procesado · " + parts.join(" · "));
+        e.target.reset();
+        if ($("#npWallet")) $("#npWallet").checked = true;
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; if ($("#npBtn")) $("#npBtn").disabled = false; });
     }
 
     if (f === "branch_create") {
@@ -3542,6 +3917,19 @@
         .finally(function () { state.busy = false; });
     }
   });
+
+  // Capturar código de referido (?ref=DILOCH-...) y evento de instalación PWA
+  (function () {
+    var sp = new URLSearchParams(location.search);
+    var ref = sp.get("ref");
+    if (ref) {
+      try { sessionStorage.setItem("diloch_ref_code", ref); } catch (e) {}
+    }
+    window.addEventListener("beforeinstallprompt", function (ev) {
+      ev.preventDefault();
+      state.deferredInstallPrompt = ev;
+    });
+  })();
 
   $("#demoDots").innerHTML = dots(6, 10);
   window.addEventListener("hashchange", route);

@@ -20,6 +20,7 @@ try {
     )->fetchAll();
 
     $siteSettings = load_site_settings($pdo);
+    ensure_growth_schema($pdo);
 
     $promotions = [];
     try {
@@ -33,12 +34,25 @@ try {
         $promotions = [];
     }
 
+    $faqs = [];
+    try {
+        $faqs = $pdo->query(
+            'SELECT id, question, answer, sort_order
+             FROM faqs
+             WHERE is_active = 1
+             ORDER BY sort_order ASC, id ASC'
+        )->fetchAll();
+    } catch (Throwable) {
+        $faqs = [];
+    }
+
     json_response(200, [
         'branches' => $branches,
         'rewardOptions' => $options,
         'products' => $products,
         'siteSettings' => $siteSettings,
         'promotions' => $promotions,
+        'faqs' => $faqs,
         'googleClientId' => trim((string)($cfg['google_oauth_client_id'] ?? '')),
         'pointsPerCard' => (int)($cfg['points_per_card'] ?? 10),
         'minPurchaseDollars' => ((int)($cfg['min_purchase_for_point_cents'] ?? 1000)) / 100,

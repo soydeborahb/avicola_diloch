@@ -25,6 +25,29 @@ $body = read_json_body();
 
 if (in_array($action, ['register', 'verify_email', 'resend_verification', 'magic_link', 'login', 'google_login', 'complete_google_signup'], true)) {
     ensure_email_auth_schema($pdo);
+    ensure_growth_schema($pdo);
+}
+
+function attach_referral_if_valid(PDO $pdo, int $newUserId, string $rawRefCode): void
+{
+    $code = normalize_customer_code($rawRefCode);
+    if ($code === '') {
+        return;
+    }
+    try {
+        $st = $pdo->prepare('SELECT user_id FROM wallet_accounts WHERE account_code = ? LIMIT 1');
+        $st->execute([$code]);
+        $referrerId = (int)($st->fetchColumn() ?: 0);
+        if ($referrerId <= 0 || $referrerId === $newUserId) {
+            return;
+        }
+        $pdo->prepare('UPDATE users SET referred_by_user_id = ? WHERE id = ? AND referred_by_user_id IS NULL')
+            ->execute([$referrerId, $newUserId]);
+        $pdo->prepare('INSERT IGNORE INTO referrals (referrer_user_id, referred_user_id, status) VALUES (?, ?, "PENDING")')
+            ->execute([$referrerId, $newUserId]);
+        write_audit_log($newUserId, 'REFERRAL_LINKED', 'USER', (string)$newUserId, ['referrerUserId' => $referrerId, 'refCode' => $code], 'AUTH', "Nuevo cliente referido por código {$code}");
+    } catch (Throwable) {
+    }
 }
 
 function google_pending_secret(): string
@@ -357,6 +380,8 @@ if ($action === 'complete_google_signup') {
 
         $pdo->commit();
 
+        attach_referral_if_valid($pdo, $userId, (string)($body['refCode'] ?? ''));
+
         create_session_cookie($userId, true);
         write_audit_log(
             $userId,
@@ -453,6 +478,8 @@ if ($action === 'register') {
         $walletId = (int)$pdo->lastInsertId();
 
         $pdo->commit();
+
+        attach_referral_if_valid($pdo, $userId, (string)($body['refCode'] ?? ''));
 
         create_session_cookie($userId, true);
 

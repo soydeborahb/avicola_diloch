@@ -15,8 +15,56 @@ $pointsPerCard = (int)($cfg['points_per_card'] ?? 10);
 
 if ($method === 'GET' && $action === 'overview') {
     require_permission('resumen.ver');
+    ensure_growth_schema($pdo);
     $q = strtolower(trim((string)($_GET['q'] ?? '')));
+    $period = strtolower(trim((string)($_GET['period'] ?? 'all')));
+    $dateFrom = trim((string)($_GET['dateFrom'] ?? ''));
+    $dateTo = trim((string)($_GET['dateTo'] ?? ''));
+    $branchFilterRaw = trim((string)($_GET['branchId'] ?? 'ALL'));
+    $branchFilterId = (strtoupper($branchFilterRaw) !== 'ALL' && (int)$branchFilterRaw > 0) ? (int)$branchFilterRaw : null;
     $schemaWarnings = [];
+
+    // Calcular rango de fechas en hora Ecuador (UTC-5) convertido a UTC para comparar contra created_at
+    $ecTz = new DateTimeZone('America/Guayaquil');
+    $utcTz = new DateTimeZone('UTC');
+    $nowEc = new DateTimeImmutable('now', $ecTz);
+    $startUtc = null;
+    $endUtc = null;
+
+    if ($period === 'today') {
+        $startUtc = $nowEc->setTime(0, 0, 0)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+        $endUtc = $nowEc->setTime(23, 59, 59)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+    } elseif ($period === 'week') {
+        $startUtc = $nowEc->modify('-6 days')->setTime(0, 0, 0)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+        $endUtc = $nowEc->setTime(23, 59, 59)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+    } elseif ($period === 'month') {
+        $startUtc = $nowEc->modify('first day of this month')->setTime(0, 0, 0)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+        $endUtc = $nowEc->setTime(23, 59, 59)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+    } elseif ($period === 'custom') {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+            $startUtc = (new DateTimeImmutable($dateFrom . ' 00:00:00', $ecTz))->setTimezone($utcTz)->format('Y-m-d H:i:s');
+        }
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+            $endUtc = (new DateTimeImmutable($dateTo . ' 23:59:59', $ecTz))->setTimezone($utcTz)->format('Y-m-d H:i:s');
+        }
+    }
+
+    $pConds = [];
+    $pParams = [];
+    if ($startUtc !== null) {
+        $pConds[] = 'p.created_at >= ?';
+        $pParams[] = $startUtc;
+    }
+    if ($endUtc !== null) {
+        $pConds[] = 'p.created_at <= ?';
+        $pParams[] = $endUtc;
+    }
+    if ($branchFilterId !== null) {
+        $pConds[] = 'p.branch_id = ?';
+        $pParams[] = $branchFilterId;
+    }
+    $pWhere = $pConds !== [] ? ('WHERE ' . implode(' AND ', $pConds)) : '';
+    $pJoinAnd = $pConds !== [] ? ('AND ' . implode(' AND ', $pConds)) : '';
 
     try {
         $branches = $pdo->query('SELECT id, code, name, address, schedule, maps_url, allowed_ips FROM branches WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
@@ -32,104 +80,125 @@ if ($method === 'GET' && $action === 'overview') {
         $products = [];
     }
 
-    $branchStats = $pdo->query(
-        'SELECT b.id AS branchId, b.name AS branchName,
+    $bsSt = $pdo->prepare(
+        "SELECT b.id AS branchId, b.name AS branchName,
                 COUNT(p.id) AS purchaseCount,
                 COALESCE(SUM(p.amount_cents), 0) AS totalAmountCents,
                 COALESCE(SUM(p.points_awarded), 0) AS totalPointsAwarded
          FROM branches b
-         LEFT JOIN purchases p ON p.branch_id = b.id
+         LEFT JOIN purchases p ON p.branch_id = b.id {$pJoinAnd}
+         WHERE b.is_active = 1" . ($branchFilterId !== null ? ' AND b.id = ?' : '') . "
+         GROUP BY b.id, b.name
+         ORDER BY b.id ASC"
+    );
+    $bsParams = $pParams;
+    if ($branchFilterId !== null) {
+        $bsParams[] = $branchFilterId;
+    }
+    $bsSt->execute($bsParams);
+    $branchStats = $bsSt->fetchAll();
+
+    // Resumen de ventas de HOY por sucursal (para la barra de turno en Caja)
+    $todayStartUtc = $nowEc->setTime(0, 0, 0)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+    $todayEndUtc = $nowEc->setTime(23, 59, 59)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+    $tbSt = $pdo->prepare(
+        'SELECT b.id AS branchId, b.name AS branchName,
+                COUNT(p.id) AS orderCount,
+                COALESCE(SUM(p.amount_cents), 0) AS totalAmountCents,
+                COALESCE(SUM(p.points_awarded), 0) AS totalPointsAwarded
+         FROM branches b
+         LEFT JOIN purchases p ON p.branch_id = b.id AND p.created_at BETWEEN ? AND ?
          WHERE b.is_active = 1
          GROUP BY b.id, b.name
          ORDER BY b.id ASC'
-    )->fetchAll();
+    );
+    $tbSt->execute([$todayStartUtc, $todayEndUtc]);
+    $todayBranchSummary = $tbSt->fetchAll();
 
     $productStats = [];
     try {
-        $productStats = $pdo->query(
-            'SELECT product_name AS productName,
-                    ROUND(COALESCE(SUM(quantity), 0), 2) AS unitsSold,
-                    COUNT(DISTINCT purchase_id) AS orderCount,
-                    COALESCE(SUM(total_cents), 0) AS totalAmountCents
-             FROM purchase_items
-             GROUP BY product_name
+        $psSt = $pdo->prepare(
+            "SELECT pi.product_name AS productName,
+                    ROUND(COALESCE(SUM(pi.quantity), 0), 2) AS unitsSold,
+                    COUNT(DISTINCT pi.purchase_id) AS orderCount,
+                    COALESCE(SUM(pi.total_cents), 0) AS totalAmountCents
+             FROM purchase_items pi
+             INNER JOIN purchases p ON p.id = pi.purchase_id
+             {$pWhere}
+             GROUP BY pi.product_name
              ORDER BY unitsSold DESC, totalAmountCents DESC
-             LIMIT 8'
-        )->fetchAll();
+             LIMIT 8"
+        );
+        $psSt->execute($pParams);
+        $productStats = $psSt->fetchAll();
     } catch (Throwable) {
         $schemaWarnings[] = 'Falta la tabla purchase_items (detalle de facturas SRI).';
     }
 
     if ($productStats === []) {
         try {
-            $productStats = $pdo->query(
-                'SELECT p.product_name AS productName,
+            $ps2St = $pdo->prepare(
+                "SELECT p.product_name AS productName,
                         COALESCE(SUM(p.quantity), 0) AS unitsSold,
                         COUNT(p.id) AS orderCount,
                         COALESCE(SUM(p.amount_cents), 0) AS totalAmountCents
                  FROM purchases p
+                 {$pWhere}
                  GROUP BY p.product_name
                  ORDER BY unitsSold DESC, totalAmountCents DESC
-                 LIMIT 8'
-            )->fetchAll();
+                 LIMIT 8"
+            );
+            $ps2St->execute($pParams);
+            $productStats = $ps2St->fetchAll();
         } catch (Throwable) {
-            $productStats = $pdo->query(
-                'SELECT "Compra general" AS productName,
-                        COUNT(p.id) AS unitsSold,
-                        COUNT(p.id) AS orderCount,
-                        COALESCE(SUM(p.amount_cents), 0) AS totalAmountCents
-                 FROM purchases p
-                 HAVING COUNT(p.id) > 0'
-            )->fetchAll();
+            $productStats = [];
         }
     }
 
-    $dailySales = $pdo->query(
-        'SELECT DATE(created_at) AS saleDate,
+    $dsSt = $pdo->prepare(
+        "SELECT DATE(DATE_SUB(p.created_at, INTERVAL 5 HOUR)) AS saleDate,
                 COUNT(*) AS orderCount,
-                COALESCE(SUM(amount_cents), 0) AS totalAmountCents
-         FROM purchases
-         GROUP BY DATE(created_at)
+                COALESCE(SUM(p.amount_cents), 0) AS totalAmountCents
+         FROM purchases p
+         {$pWhere}
+         GROUP BY DATE(DATE_SUB(p.created_at, INTERVAL 5 HOUR))
          ORDER BY saleDate DESC
-         LIMIT 7'
-    )->fetchAll();
-    $dailySales = array_reverse($dailySales);
+         LIMIT 10"
+    );
+    $dsSt->execute($pParams);
+    $dailySales = array_reverse($dsSt->fetchAll());
 
     try {
-        $recentPurchases = $pdo->query(
-            'SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note, p.created_at,
+        $rpSt = $pdo->prepare(
+            "SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note, p.source, p.invoice_number, p.created_at,
                     b.name AS branch_name, u.full_name AS customer_name, w.account_code
              FROM purchases p
              INNER JOIN branches b ON b.id = p.branch_id
              INNER JOIN wallet_accounts w ON w.id = p.wallet_id
              INNER JOIN users u ON u.id = w.user_id
+             {$pWhere}
              ORDER BY p.created_at DESC
-             LIMIT 12'
-        )->fetchAll();
+             LIMIT 25"
+        );
+        $rpSt->execute($pParams);
+        $recentPurchases = $rpSt->fetchAll();
     } catch (Throwable) {
         $schemaWarnings[] = 'Faltan columnas product_name/quantity en la tabla purchases.';
-        $recentPurchases = $pdo->query(
-            'SELECT p.id, "Compra" AS product_name, 1 AS quantity, p.amount_cents, p.points_awarded, p.note, p.created_at,
-                    b.name AS branch_name, u.full_name AS customer_name, w.account_code
-             FROM purchases p
-             INNER JOIN branches b ON b.id = p.branch_id
-             INNER JOIN wallet_accounts w ON w.id = p.wallet_id
-             INNER JOIN users u ON u.id = w.user_id
-             ORDER BY p.created_at DESC
-             LIMIT 12'
-        )->fetchAll();
+        $recentPurchases = [];
     }
 
     $allClients = $pdo->query(
         'SELECT w.id AS walletId, w.account_code AS accountCode, w.current_balance AS points, w.status AS walletStatus,
-                u.id AS userId, u.full_name AS fullName, COALESCE(u.phone, "") AS phone, COALESCE(u.tax_id, "") AS taxId, u.email,
+                u.id AS userId, u.full_name AS fullName, COALESCE(u.phone, "") AS phone, COALESCE(u.tax_id, "") AS taxId,
+                COALESCE(u.birth_date, "") AS birthDate, u.email, u.created_at AS registeredAt,
                 COUNT(p.id) AS purchaseCount, COALESCE(SUM(p.amount_cents), 0) AS totalSpentCents,
+                MAX(p.created_at) AS lastPurchaseAt,
                 (SELECT r.reward_title FROM redemptions r WHERE r.wallet_id = w.id AND r.status = "PENDING_PICKUP" LIMIT 1) AS pendingRewardTitle
          FROM wallet_accounts w
          INNER JOIN users u ON u.id = w.user_id
          LEFT JOIN purchases p ON p.wallet_id = w.id
          WHERE u.role = "CUSTOMER"
-         GROUP BY w.id, w.account_code, w.current_balance, w.status, u.id, u.full_name, u.phone, u.tax_id, u.email
+         GROUP BY w.id, w.account_code, w.current_balance, w.status, u.id, u.full_name, u.phone, u.tax_id, u.birth_date, u.email, u.created_at
          ORDER BY w.id ASC'
     )->fetchAll();
 
@@ -194,6 +263,7 @@ if ($method === 'GET' && $action === 'overview') {
             'pendingRewards' => count($pendingRedemptions),
         ],
         'branchStats' => $branchStats,
+        'todayBranchSummary' => $todayBranchSummary,
         'productStats' => $productStats,
         'dailySales' => $dailySales,
         'recentPurchases' => $recentPurchases,
@@ -202,6 +272,60 @@ if ($method === 'GET' && $action === 'overview') {
         'deliveredRedemptions' => $deliveredRedemptions,
         'rewardOptions' => $rewardOptions,
     ]);
+}
+
+if ($method === 'GET' && $action === 'export_sales') {
+    require_permission('resumen.ver');
+    $period = strtolower(trim((string)($_GET['period'] ?? 'all')));
+    $dateFrom = trim((string)($_GET['dateFrom'] ?? ''));
+    $dateTo = trim((string)($_GET['dateTo'] ?? ''));
+    $branchFilterRaw = trim((string)($_GET['branchId'] ?? 'ALL'));
+    $branchFilterId = (strtoupper($branchFilterRaw) !== 'ALL' && (int)$branchFilterRaw > 0) ? (int)$branchFilterRaw : null;
+
+    $ecTz = new DateTimeZone('America/Guayaquil');
+    $utcTz = new DateTimeZone('UTC');
+    $nowEc = new DateTimeImmutable('now', $ecTz);
+    $startUtc = null;
+    $endUtc = null;
+    if ($period === 'today') {
+        $startUtc = $nowEc->setTime(0, 0, 0)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+        $endUtc = $nowEc->setTime(23, 59, 59)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+    } elseif ($period === 'week') {
+        $startUtc = $nowEc->modify('-6 days')->setTime(0, 0, 0)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+        $endUtc = $nowEc->setTime(23, 59, 59)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+    } elseif ($period === 'month') {
+        $startUtc = $nowEc->modify('first day of this month')->setTime(0, 0, 0)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+        $endUtc = $nowEc->setTime(23, 59, 59)->setTimezone($utcTz)->format('Y-m-d H:i:s');
+    } elseif ($period === 'custom') {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+            $startUtc = (new DateTimeImmutable($dateFrom . ' 00:00:00', $ecTz))->setTimezone($utcTz)->format('Y-m-d H:i:s');
+        }
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+            $endUtc = (new DateTimeImmutable($dateTo . ' 23:59:59', $ecTz))->setTimezone($utcTz)->format('Y-m-d H:i:s');
+        }
+    }
+
+    $conds = [];
+    $params = [];
+    if ($startUtc !== null) { $conds[] = 'p.created_at >= ?'; $params[] = $startUtc; }
+    if ($endUtc !== null) { $conds[] = 'p.created_at <= ?'; $params[] = $endUtc; }
+    if ($branchFilterId !== null) { $conds[] = 'p.branch_id = ?'; $params[] = $branchFilterId; }
+    $where = $conds !== [] ? ('WHERE ' . implode(' AND ', $conds)) : '';
+
+    $st = $pdo->prepare(
+        "SELECT p.id, p.created_at, b.name AS branch_name, p.source, COALESCE(p.invoice_number, '') AS invoice_number,
+                w.account_code, u.full_name AS customer_name, COALESCE(u.tax_id, '') AS tax_id,
+                p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note
+         FROM purchases p
+         INNER JOIN branches b ON b.id = p.branch_id
+         INNER JOIN wallet_accounts w ON w.id = p.wallet_id
+         INNER JOIN users u ON u.id = w.user_id
+         {$where}
+         ORDER BY p.created_at DESC
+         LIMIT 2000"
+    );
+    $st->execute($params);
+    json_response(200, ['sales' => $st->fetchAll()]);
 }
 
 if ($method === 'GET' && $action === 'client') {
@@ -700,6 +824,10 @@ if ($method === 'POST' && $action === 'caja') {
         $pdo->commit();
 
         gw_sync_wallet_pass($pdo, $walletId, false);
+        if ($pointsAwarded > 0) {
+            notify_customer_point_earned($pdo, $walletId, $pointsAwarded, $balanceAfter, $pointsPerCard, (string)$branch['name'], $amountCents);
+            process_pending_referral_bonus($pdo, $walletId, $purchaseId, $actor['id'], $pointsPerCard);
+        }
 
         write_audit_log(
             $actor['id'],
@@ -1295,9 +1423,11 @@ if ($method === 'POST' && $action === 'reconcile') {
 /* ---------- GESTIÓN DEL SITIO: BANNER, WHATSAPP, PROMOS, SUCURSALES Y PRECIOS ---------- */
 if ($method === 'GET' && $action === 'site_config') {
     require_permission('sitio.gestionar');
+    ensure_growth_schema($pdo);
     $schemaMissing = false;
     $siteSettings = default_site_settings();
     $promotions = [];
+    $faqs = [];
 
     try {
         $siteSettings = load_site_settings($pdo);
@@ -1310,6 +1440,12 @@ if ($method === 'GET' && $action === 'site_config') {
         $schemaMissing = true;
     }
 
+    try {
+        $faqs = $pdo->query('SELECT id, question, answer, sort_order, is_active FROM faqs ORDER BY sort_order ASC, id ASC')->fetchAll();
+    } catch (Throwable) {
+        $faqs = [];
+    }
+
     $branches = $pdo->query('SELECT id, code, name, address, schedule, maps_url, is_active FROM branches ORDER BY id ASC')->fetchAll();
     $products = [];
     try {
@@ -1320,10 +1456,12 @@ if ($method === 'GET' && $action === 'site_config') {
 
     json_response(200, [
         'schemaMissing' => $schemaMissing,
+        'googleWalletConfigured' => gw_is_configured(),
         'siteSettings' => $siteSettings,
         'promotions' => $promotions,
         'branches' => $branches,
         'products' => $products,
+        'faqs' => $faqs,
     ]);
 }
 
@@ -1374,7 +1512,7 @@ if ($method === 'PUT' && $action === 'site_settings') {
     json_response(200, ['ok' => true, 'siteSettings' => $pairs]);
 }
 
-if ($method === 'PUT' && $action === 'branch_schedule') {
+if ($method === 'PUT' && ($action === 'branch_schedule' || $action === 'branch_update')) {
     $actor = require_permission('sitio.gestionar');
     $body = read_json_body();
     $branchId = (int)($body['branchId'] ?? 0);
@@ -1384,22 +1522,36 @@ if ($method === 'PUT' && $action === 'branch_schedule') {
         json_error(400, 'Sucursal y horario de atención son obligatorios.');
     }
 
-    $chk = $pdo->prepare('SELECT id, name, schedule FROM branches WHERE id = ? LIMIT 1');
+    $chk = $pdo->prepare('SELECT id, name, address, schedule, maps_url, is_active FROM branches WHERE id = ? LIMIT 1');
     $chk->execute([$branchId]);
     $branch = $chk->fetch();
     if (!$branch) {
         json_error(404, 'Sucursal no encontrada.');
     }
 
-    $pdo->prepare('UPDATE branches SET schedule = ? WHERE id = ?')->execute([$schedule, $branchId]);
+    $name = array_key_exists('name', $body) ? mb_substr(trim((string)$body['name']), 0, 100) : (string)$branch['name'];
+    $address = array_key_exists('address', $body) ? mb_substr(trim((string)$body['address']), 0, 200) : (string)$branch['address'];
+    $mapsUrl = array_key_exists('mapsUrl', $body) ? mb_substr(trim((string)$body['mapsUrl']), 0, 255) : (string)$branch['maps_url'];
+    $isActive = array_key_exists('isActive', $body) ? ((bool)$body['isActive'] ? 1 : 0) : (int)$branch['is_active'];
+
+    if (mb_strlen($name) < 2 || mb_strlen($address) < 4) {
+        json_error(400, 'Nombre y dirección de la sucursal son obligatorios.');
+    }
+    if ($mapsUrl !== '' && !preg_match('#^https://(maps\.app\.goo\.gl/|(www\.)?google\.com/maps)#i', $mapsUrl)) {
+        json_error(400, 'El enlace de Google Maps debe empezar con https://maps.app.goo.gl/ o https://www.google.com/maps.');
+    }
+
+    $pdo->prepare('UPDATE branches SET name = ?, address = ?, schedule = ?, maps_url = ?, is_active = ? WHERE id = ?')
+        ->execute([$name, $address, $schedule, $mapsUrl, $isActive, $branchId]);
+
     write_audit_log(
         $actor['id'],
-        'BRANCH_SCHEDULE_UPDATED',
+        'BRANCH_UPDATED',
         'BRANCH',
         (string)$branchId,
-        ['branch' => $branch['name'], 'before' => $branch['schedule'], 'after' => $schedule],
+        ['name' => $name, 'address' => $address, 'schedule' => $schedule, 'mapsUrl' => $mapsUrl, 'isActive' => (bool)$isActive],
         'ADMIN',
-        "Actualizó horario de {$branch['name']}: {$schedule}",
+        "Actualizó sucursal {$name} (activo={$isActive}): {$schedule}",
         $branchId
     );
     json_response(200, ['ok' => true]);
@@ -1640,6 +1792,105 @@ if ($method === 'POST' && $action === 'product_save') {
     $newId = (int)$pdo->lastInsertId();
     write_audit_log($actor['id'], 'PRODUCT_CREATED', 'PRODUCT', (string)$newId, ['sku' => $sku, 'name' => $name, 'unitPriceCents' => $priceCents], 'ADMIN', "Agregó producto interno: {$name} ({$sku})");
     json_response(201, ['ok' => true, 'id' => $newId]);
+}
+
+if ($method === 'POST' && $action === 'faq_save') {
+    $actor = require_permission('sitio.gestionar');
+    ensure_growth_schema($pdo);
+    $body = read_json_body();
+
+    $id = (int)($body['id'] ?? 0);
+    $question = mb_substr(trim((string)($body['question'] ?? '')), 0, 200);
+    $answer = mb_substr(trim((string)($body['answer'] ?? '')), 0, 1200);
+    $sortOrder = max(0, (int)($body['sortOrder'] ?? 0));
+    $isActive = array_key_exists('isActive', $body) ? ((bool)$body['isActive'] ? 1 : 0) : 1;
+
+    if (mb_strlen($question) < 4 || mb_strlen($answer) < 4) {
+        json_error(400, 'Escribe una pregunta y una respuesta válidas.');
+    }
+
+    if ($id > 0) {
+        $pdo->prepare('UPDATE faqs SET question = ?, answer = ?, sort_order = ?, is_active = ? WHERE id = ?')
+            ->execute([$question, $answer, $sortOrder, $isActive, $id]);
+        write_audit_log($actor['id'], 'FAQ_UPDATED', 'FAQ', (string)$id, ['question' => $question], 'ADMIN', "Editó FAQ: {$question}");
+        json_response(200, ['ok' => true, 'id' => $id]);
+    }
+
+    $ins = $pdo->prepare('INSERT INTO faqs (question, answer, sort_order, is_active) VALUES (?, ?, ?, ?)');
+    $ins->execute([$question, $answer, $sortOrder, $isActive]);
+    $newId = (int)$pdo->lastInsertId();
+    write_audit_log($actor['id'], 'FAQ_CREATED', 'FAQ', (string)$newId, ['question' => $question], 'ADMIN', "Agregó FAQ: {$question}");
+    json_response(201, ['ok' => true, 'id' => $newId]);
+}
+
+if ($method === 'DELETE' && $action === 'faq_delete') {
+    $actor = require_permission('sitio.gestionar');
+    ensure_growth_schema($pdo);
+    $body = read_json_body();
+    $id = (int)($body['id'] ?? ($_GET['id'] ?? 0));
+    if ($id <= 0) {
+        json_error(400, 'ID de pregunta inválido.');
+    }
+    $pdo->prepare('DELETE FROM faqs WHERE id = ?')->execute([$id]);
+    write_audit_log($actor['id'], 'FAQ_DELETED', 'FAQ', (string)$id, null, 'ADMIN', "Eliminó FAQ #{$id}");
+    json_response(200, ['ok' => true]);
+}
+
+if ($method === 'POST' && $action === 'notify_promo') {
+    $actor = require_permission('sitio.gestionar');
+    $body = read_json_body();
+    $title = mb_substr(trim((string)($body['title'] ?? '')), 0, 80);
+    $message = mb_substr(trim((string)($body['message'] ?? '')), 0, 300);
+    $sendWallet = !empty($body['sendWallet']);
+    $sendEmail = !empty($body['sendEmail']);
+
+    if (mb_strlen($title) < 3 || mb_strlen($message) < 5) {
+        json_error(400, 'Escribe un título y mensaje para la notificación.');
+    }
+    if (!$sendWallet && !$sendEmail) {
+        json_error(400, 'Marca al menos un canal (Google Wallet o Correo).');
+    }
+
+    $walletRes = ['ok' => false, 'status' => 0];
+    if ($sendWallet) {
+        $walletRes = gw_send_class_message($title, $message);
+    }
+
+    $emailsSent = 0;
+    if ($sendEmail) {
+        $baseUrl = app_base_url();
+        $safeMsg = nl2br(htmlspecialchars($message, ENT_QUOTES, 'UTF-8'));
+        $recipients = $pdo->query(
+            'SELECT email, full_name FROM users WHERE role = "CUSTOMER" AND is_active = 1 AND notify_promos = 1 ORDER BY id DESC LIMIT 150'
+        )->fetchAll();
+        foreach ($recipients as $rec) {
+            if (!filter_var((string)$rec['email'], FILTER_VALIDATE_EMAIL)) {
+                continue;
+            }
+            $fn = htmlspecialchars(explode(' ', trim((string)$rec['full_name']))[0] ?: 'cliente', ENT_QUOTES, 'UTF-8');
+            $intro = "<p>Hola <b>{$fn}</b>,</p><p>{$safeMsg}</p>";
+            if (send_diloch_email($pdo, (string)$rec['email'], '🔥 ' . $title . ' · Avícola Diloch', $title, $intro, 'Ver promociones ahora', $baseUrl . '/#promociones', 'Puedes gestionar estos avisos en Configuración dentro de tu Tarjeta Diloch.')) {
+                $emailsSent++;
+            }
+        }
+    }
+
+    write_audit_log(
+        $actor['id'],
+        'PROMO_NOTIFICATION_SENT',
+        'PROMOTION',
+        'BROADCAST',
+        ['title' => $title, 'walletOk' => $walletRes['ok'], 'walletHttp' => $walletRes['status'], 'emailsSent' => $emailsSent],
+        'ADMIN',
+        "Notificó promoción '{$title}' (Wallet=" . ($walletRes['ok'] ? 'OK' : 'NO') . ", correos={$emailsSent})"
+    );
+
+    json_response(200, [
+        'ok' => true,
+        'walletOk' => (bool)$walletRes['ok'],
+        'walletStatus' => (int)($walletRes['status'] ?? 0),
+        'emailsSent' => $emailsSent,
+    ]);
 }
 
 json_error(404, 'Acción no encontrada.');

@@ -4,10 +4,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/_google_wallet.php';
 
-verify_same_origin();
-
 $action = (string)($_GET['action'] ?? 'me');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+verify_same_origin($method === 'POST' && $action === 'avatar_upload');
 $pdo = db();
 $cfg = load_config();
 $pointsPerCard = (int)($cfg['points_per_card'] ?? 10);
@@ -15,6 +14,37 @@ $minPurchaseDollars = ((int)($cfg['min_purchase_for_point_cents'] ?? 1000)) / 10
 
 if ($method === 'GET' && $action === 'me') {
     $user = require_role(['CUSTOMER', 'OPERATOR', 'AUDITOR', 'ADMIN']);
+    ensure_growth_schema($pdo);
+
+    $birthDate = '';
+    $avatarUrl = (string)($user['avatarUrl'] ?? '');
+    $referralStats = ['invitedCount' => 0, 'rewardedCount' => 0];
+    try {
+        $bSt = $pdo->prepare('SELECT birth_date, avatar_url FROM users WHERE id = ? LIMIT 1');
+        $bSt->execute([$user['id']]);
+        $bRow = $bSt->fetch();
+        if ($bRow) {
+            $birthDate = (string)($bRow['birth_date'] ?? '');
+            $avatarUrl = (string)($bRow['avatar_url'] ?? '');
+        }
+
+        $rfSt = $pdo->prepare(
+            'SELECT COUNT(*) AS total, SUM(CASE WHEN status = "REWARDED" THEN 1 ELSE 0 END) AS rewarded
+             FROM referrals
+             WHERE referrer_user_id = ?'
+        );
+        $rfSt->execute([$user['id']]);
+        $rfRow = $rfSt->fetch();
+        if ($rfRow) {
+            $referralStats = [
+                'invitedCount' => (int)($rfRow['total'] ?? 0),
+                'rewardedCount' => (int)($rfRow['rewarded'] ?? 0),
+            ];
+        }
+    } catch (Throwable) {
+    }
+    $user['birthDate'] = $birthDate;
+    $user['avatarUrl'] = $avatarUrl;
 
     $wSt = $pdo->prepare('SELECT id, account_code, current_balance, unit_label, status FROM wallet_accounts WHERE user_id = ? LIMIT 1');
     $wSt->execute([$user['id']]);
@@ -89,6 +119,7 @@ if ($method === 'GET' && $action === 'me') {
         'pointsPerCard' => $pointsPerCard,
         'minPurchaseDollars' => $minPurchaseDollars,
         'googleWalletEnabled' => gw_is_configured(),
+        'referralStats' => $referralStats,
     ]);
 }
 
@@ -257,6 +288,7 @@ if ($method === 'POST' && $action === 'select-reward') {
 
 if ($method === 'PATCH' && $action === 'profile') {
     $user = require_role(['CUSTOMER', 'OPERATOR', 'AUDITOR', 'ADMIN']);
+    ensure_growth_schema($pdo);
     $body = read_json_body();
 
     $fields = [];
@@ -277,6 +309,14 @@ if ($method === 'PATCH' && $action === 'profile') {
         }
         $fields[] = 'phone = ?';
         $params[] = $phone !== '' ? $phone : null;
+    }
+    if (array_key_exists('birthDate', $body)) {
+        $bd = trim((string)$body['birthDate']);
+        if ($bd !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $bd)) {
+            json_error(400, 'Fecha de cumpleaños inválida (usa AAAA-MM-DD).');
+        }
+        $fields[] = 'birth_date = ?';
+        $params[] = $bd !== '' ? $bd : null;
     }
     if (array_key_exists('taxId', $body)) {
         $taxId = preg_replace('/\D+/', '', trim((string)$body['taxId'])) ?? '';
@@ -315,8 +355,95 @@ if ($method === 'PATCH' && $action === 'profile') {
         $sql = 'UPDATE users SET ' . implode(', ', $fields) . ' WHERE id = ?';
         $pdo->prepare($sql)->execute($params);
         write_audit_log($user['id'], 'PROFILE_UPDATED', 'USER', (string)$user['id']);
+
+        if (array_key_exists('fullName', $body)) {
+            $wIdSt = $pdo->prepare('SELECT id FROM wallet_accounts WHERE user_id = ? LIMIT 1');
+            $wIdSt->execute([$user['id']]);
+            $wId = (int)($wIdSt->fetchColumn() ?: 0);
+            if ($wId > 0) {
+                gw_sync_wallet_pass($pdo, $wId, false);
+            }
+        }
     }
 
+    json_response(200, ['ok' => true]);
+}
+
+if ($method === 'POST' && $action === 'avatar_upload') {
+    $user = require_role(['CUSTOMER', 'OPERATOR', 'AUDITOR', 'ADMIN']);
+    ensure_growth_schema($pdo);
+
+    if (!isset($_FILES['avatar']) || !is_array($_FILES['avatar'])) {
+        json_error(400, 'Selecciona una foto para subir.');
+    }
+    $file = $_FILES['avatar'];
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        json_error(400, 'Error al subir la foto. Intenta con otra imagen (máx. 3 MB).');
+    }
+    $size = (int)($file['size'] ?? 0);
+    if ($size <= 0 || $size > 3 * 1024 * 1024) {
+        json_error(400, 'La foto debe pesar máximo 3 MB.');
+    }
+
+    $tmpPath = (string)($file['tmp_name'] ?? '');
+    if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+        json_error(400, 'Archivo subido inválido.');
+    }
+
+    $imgInfo = @getimagesize($tmpPath);
+    if ($imgInfo === false || empty($imgInfo['mime'])) {
+        json_error(400, 'Solo se permiten fotos JPG, PNG o WebP.');
+    }
+    $mime = (string)$imgInfo['mime'];
+    if (class_exists('finfo')) {
+        $fi = new finfo(FILEINFO_MIME_TYPE);
+        $realMime = (string)$fi->file($tmpPath);
+        if ($realMime !== '') {
+            $mime = $realMime;
+        }
+    }
+    $extMap = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+    ];
+    if (!isset($extMap[$mime])) {
+        json_error(400, 'Formato no permitido. Usa JPG, PNG o WebP.');
+    }
+
+    $uploadDir = __DIR__ . '/../uploads/avatars';
+    if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0755, true)) {
+        json_error(500, 'No se pudo preparar la carpeta de fotos de perfil.');
+    }
+
+    $fileName = 'av_' . (int)$user['id'] . '_' . bin2hex(random_bytes(8)) . '.' . $extMap[$mime];
+    $destPath = $uploadDir . '/' . $fileName;
+    if (!@move_uploaded_file($tmpPath, $destPath)) {
+        json_error(500, 'No se pudo guardar la foto en el servidor.');
+    }
+    @chmod($destPath, 0644);
+
+    $newUrl = 'uploads/avatars/' . $fileName;
+    $oldUrl = (string)($user['avatarUrl'] ?? '');
+
+    $pdo->prepare('UPDATE users SET avatar_url = ? WHERE id = ?')->execute([$newUrl, $user['id']]);
+    if ($oldUrl !== '' && $oldUrl !== $newUrl) {
+        safe_delete_avatar_image($oldUrl);
+    }
+    write_audit_log($user['id'], 'AVATAR_UPDATED', 'USER', (string)$user['id'], ['avatarUrl' => $newUrl], 'AUTH', 'Actualizó su foto de perfil');
+
+    json_response(200, ['ok' => true, 'avatarUrl' => $newUrl]);
+}
+
+if ($method === 'POST' && $action === 'avatar_remove') {
+    $user = require_role(['CUSTOMER', 'OPERATOR', 'AUDITOR', 'ADMIN']);
+    ensure_growth_schema($pdo);
+    $oldUrl = (string)($user['avatarUrl'] ?? '');
+    $pdo->prepare('UPDATE users SET avatar_url = NULL WHERE id = ?')->execute([$user['id']]);
+    if ($oldUrl !== '') {
+        safe_delete_avatar_image($oldUrl);
+    }
+    write_audit_log($user['id'], 'AVATAR_REMOVED', 'USER', (string)$user['id'], null, 'AUTH', 'Quitó su foto de perfil');
     json_response(200, ['ok' => true]);
 }
 

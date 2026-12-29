@@ -564,3 +564,84 @@ function gw_generate_save_url(PDO $pdo, int $walletId, ?array &$debug = null): s
     $jwt = gw_sign_jwt($claims, $creds['privateKey']);
     return 'https://pay.google.com/gp/v/save/' . $jwt;
 }
+
+/**
+ * Envía una notificación push gratuita al Google Wallet de un cliente específico (addMessage).
+ */
+function gw_send_object_message(PDO $pdo, int $walletId, string $header, string $body): bool
+{
+    try {
+        $creds = gw_credentials();
+        if ($creds === null || !function_exists('openssl_sign')) {
+            return false;
+        }
+        $customer = gw_load_customer_pass_data($pdo, $walletId);
+        if ($customer === null) {
+            return false;
+        }
+        $token = gw_get_access_token($creds);
+        if ($token === null) {
+            return false;
+        }
+
+        $objectId = gw_object_id($creds, (string)$customer['accountCode']);
+        $url = 'https://walletobjects.googleapis.com/walletobjects/v1/loyaltyObject/' . rawurlencode($objectId) . '/addMessage';
+        $payload = json_encode([
+            'message' => [
+                'id' => 'msg_' . gmdate('YmdHis') . '_' . bin2hex(random_bytes(3)),
+                'header' => mb_substr(trim($header), 0, 80),
+                'body' => mb_substr(trim($body), 0, 300),
+                'messageType' => 'TEXT_AND_NOTIFY',
+            ],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        $res = gw_http_request('POST', $url, [
+            'Authorization: Bearer ' . $token,
+            'Content-Type: application/json; charset=utf-8',
+        ], (string)$payload);
+
+        return $res['status'] >= 200 && $res['status'] < 300;
+    } catch (Throwable) {
+        return false;
+    }
+}
+
+/**
+ * Envía una notificación push gratuita a TODOS los clientes que guardaron su Tarjeta Diloch en Google Wallet.
+ */
+function gw_send_class_message(string $header, string $body): array
+{
+    try {
+        $creds = gw_credentials();
+        if ($creds === null || !function_exists('openssl_sign')) {
+            return ['ok' => false, 'status' => 0, 'error' => 'Google Wallet no configurado'];
+        }
+        $token = gw_get_access_token($creds);
+        if ($token === null) {
+            return ['ok' => false, 'status' => 0, 'error' => 'No se pudo obtener token OAuth de Google'];
+        }
+
+        $classId = gw_class_id($creds);
+        $url = 'https://walletobjects.googleapis.com/walletobjects/v1/loyaltyClass/' . rawurlencode($classId) . '/addMessage';
+        $payload = json_encode([
+            'message' => [
+                'id' => 'promo_' . gmdate('YmdHis') . '_' . bin2hex(random_bytes(3)),
+                'header' => mb_substr(trim($header), 0, 80),
+                'body' => mb_substr(trim($body), 0, 300),
+                'messageType' => 'TEXT_AND_NOTIFY',
+            ],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        $res = gw_http_request('POST', $url, [
+            'Authorization: Bearer ' . $token,
+            'Content-Type: application/json; charset=utf-8',
+        ], (string)$payload);
+
+        return [
+            'ok' => $res['status'] >= 200 && $res['status'] < 300,
+            'status' => $res['status'],
+        ];
+    } catch (Throwable $e) {
+        return ['ok' => false, 'status' => 0, 'error' => $e->getMessage()];
+    }
+}

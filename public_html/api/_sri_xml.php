@@ -402,6 +402,10 @@ function commit_sri_invoice(
         }
 
         gw_sync_wallet_pass($pdo, $walletId, false);
+        if ($pointsAwarded > 0) {
+            notify_customer_point_earned($pdo, $walletId, $pointsAwarded, $balanceAfter, $pointsPerCard, (string)$branch['name'], $amountCents);
+            process_pending_referral_bonus($pdo, $walletId, $purchaseId, $actorUserId, $pointsPerCard);
+        }
 
         write_audit_log(
             $actorUserId,
