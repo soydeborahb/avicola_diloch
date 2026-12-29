@@ -28,10 +28,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=22">
+  <link rel="stylesheet" href="css/styles.css?v=23">
   <script>try{var _t=localStorage.getItem("diloch_theme");if(_t==="dark"||_t==="light"){document.documentElement.dataset.theme=_t;}}catch(e){}</script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=32" defer></script>
+  <script src="js/app.js?v=33" defer></script>
 </head>
 <body>
 
@@ -482,20 +482,6 @@
             <button type="button" class="btn sm" id="pwaInstallBtn" data-act="pwa-install">📲 Instalar App en mi celular</button>
           </div>
         </div>
-        <div class="card ref-card" id="refBox" style="margin-top:18px" hidden>
-          <div class="ref-head">
-            <div>
-              <span class="promo-kicker" style="background:var(--green);margin-bottom:6px">🤝 Invita y gana</span>
-              <h3 style="margin:0">Invita a un amigo y gana +1 sello gratis</h3>
-              <p class="small" style="margin:4px 0 0">Cuando tu amigo se registre con tu enlace y haga su primera compra desde $10, recibes <b>+1 sello automático</b>.</p>
-            </div>
-            <div class="ref-stats" id="refStatsBadge">0 invitados</div>
-          </div>
-          <div class="row" style="margin-top:12px">
-            <a class="btn sm wa-btn" id="refWaBtn" href="#" target="_blank" rel="noopener noreferrer">💬 Invitar por WhatsApp</a>
-            <button type="button" class="btn sm" data-act="copy-ref">📋 Copiar mi enlace</button>
-          </div>
-        </div>
         <h2 style="margin-top:30px">Historial de consumos</h2>
         <div class="wrap">
           <table>
@@ -599,12 +585,10 @@
               </div>
 
               <details class="prof-extra">
-                <summary>Datos adicionales (Celular, Cumpleaños y Cédula/RUC)</summary>
+                <summary>Datos adicionales (Celular y Cédula/RUC)</summary>
                 <div class="prof-extra-body">
                   <label for="e2">Celular <small>(opcional)</small></label>
                   <input id="e2" type="tel" placeholder="Ej. 0991234567">
-                  <label for="eBirth">Fecha de cumpleaños <small>(opcional · sorpresas en tu mes 🎂)</small></label>
-                  <input id="eBirth" type="date">
                   <label for="eTax">Cédula o RUC <small>(vincula tus facturas SRI)</small></label>
                   <input id="eTax" inputmode="numeric" maxlength="13" placeholder="Ej. 0912345678">
                   <div class="row" style="margin-top:14px">
@@ -885,7 +869,6 @@
               <option value="near">🔥 Cerca del premio (8–9 sellos)</option>
               <option value="ready">🎁 Con premio / Tarjeta llena</option>
               <option value="inactive">⏰ Inactivos (+30 días sin comprar)</option>
-              <option value="birthday">🎂 Cumpleaños este mes</option>
             </select>
           </div>
           <div class="filter-actions">

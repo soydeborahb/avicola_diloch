@@ -1085,7 +1085,7 @@ summary { font-weight: 800; cursor: pointer; }
   .auth-panel { padding: 28px 24px; }
 }
 
-/* Estado Abierto/Cerrado, Cupón Dorado, Referidos, Turno de Caja e Instalación */
+/* Estado Abierto/Cerrado, Cupón Dorado, Turno de Caja e Instalación */
 .open-pill {
   display: inline-flex;
   align-items: center;
@@ -1121,27 +1121,6 @@ summary { font-weight: 800; cursor: pointer; }
   border-radius: 14px;
   font: 800 1.4rem/1.1 ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: .08em;
-}
-
-.ref-card {
-  background: linear-gradient(135deg, var(--paper) 0%, #FFF3CE 100%);
-}
-.ref-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.ref-stats {
-  background: var(--yellow);
-  color: #3A1410;
-  border: 2.5px solid var(--ink);
-  border-radius: 999px;
-  padding: .3em .85em;
-  font-weight: 800;
-  font-size: .86rem;
-  white-space: nowrap;
 }
 
 .caja-today-bar {

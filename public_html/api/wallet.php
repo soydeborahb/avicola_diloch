@@ -16,34 +16,16 @@ if ($method === 'GET' && $action === 'me') {
     $user = require_role(['CUSTOMER', 'OPERATOR', 'AUDITOR', 'ADMIN']);
     ensure_growth_schema($pdo);
 
-    $birthDate = '';
     $avatarUrl = (string)($user['avatarUrl'] ?? '');
-    $referralStats = ['invitedCount' => 0, 'rewardedCount' => 0];
     try {
-        $bSt = $pdo->prepare('SELECT birth_date, avatar_url FROM users WHERE id = ? LIMIT 1');
+        $bSt = $pdo->prepare('SELECT avatar_url FROM users WHERE id = ? LIMIT 1');
         $bSt->execute([$user['id']]);
         $bRow = $bSt->fetch();
         if ($bRow) {
-            $birthDate = (string)($bRow['birth_date'] ?? '');
             $avatarUrl = (string)($bRow['avatar_url'] ?? '');
-        }
-
-        $rfSt = $pdo->prepare(
-            'SELECT COUNT(*) AS total, SUM(CASE WHEN status = "REWARDED" THEN 1 ELSE 0 END) AS rewarded
-             FROM referrals
-             WHERE referrer_user_id = ?'
-        );
-        $rfSt->execute([$user['id']]);
-        $rfRow = $rfSt->fetch();
-        if ($rfRow) {
-            $referralStats = [
-                'invitedCount' => (int)($rfRow['total'] ?? 0),
-                'rewardedCount' => (int)($rfRow['rewarded'] ?? 0),
-            ];
         }
     } catch (Throwable) {
     }
-    $user['birthDate'] = $birthDate;
     $user['avatarUrl'] = $avatarUrl;
 
     $wSt = $pdo->prepare('SELECT id, account_code, current_balance, unit_label, status FROM wallet_accounts WHERE user_id = ? LIMIT 1');
@@ -119,7 +101,6 @@ if ($method === 'GET' && $action === 'me') {
         'pointsPerCard' => $pointsPerCard,
         'minPurchaseDollars' => $minPurchaseDollars,
         'googleWalletEnabled' => gw_is_configured(),
-        'referralStats' => $referralStats,
     ]);
 }
 
@@ -309,14 +290,6 @@ if ($method === 'PATCH' && $action === 'profile') {
         }
         $fields[] = 'phone = ?';
         $params[] = $phone !== '' ? $phone : null;
-    }
-    if (array_key_exists('birthDate', $body)) {
-        $bd = trim((string)$body['birthDate']);
-        if ($bd !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $bd)) {
-            json_error(400, 'Fecha de cumpleaños inválida (usa AAAA-MM-DD).');
-        }
-        $fields[] = 'birth_date = ?';
-        $params[] = $bd !== '' ? $bd : null;
     }
     if (array_key_exists('taxId', $body)) {
         $taxId = preg_replace('/\D+/', '', trim((string)$body['taxId'])) ?? '';

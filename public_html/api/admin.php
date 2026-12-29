@@ -190,7 +190,7 @@ if ($method === 'GET' && $action === 'overview') {
     $allClients = $pdo->query(
         'SELECT w.id AS walletId, w.account_code AS accountCode, w.current_balance AS points, w.status AS walletStatus,
                 u.id AS userId, u.full_name AS fullName, COALESCE(u.phone, "") AS phone, COALESCE(u.tax_id, "") AS taxId,
-                COALESCE(u.birth_date, "") AS birthDate, u.email, u.created_at AS registeredAt,
+                u.email, u.created_at AS registeredAt,
                 COUNT(p.id) AS purchaseCount, COALESCE(SUM(p.amount_cents), 0) AS totalSpentCents,
                 MAX(p.created_at) AS lastPurchaseAt,
                 (SELECT r.reward_title FROM redemptions r WHERE r.wallet_id = w.id AND r.status = "PENDING_PICKUP" LIMIT 1) AS pendingRewardTitle
@@ -198,7 +198,7 @@ if ($method === 'GET' && $action === 'overview') {
          INNER JOIN users u ON u.id = w.user_id
          LEFT JOIN purchases p ON p.wallet_id = w.id
          WHERE u.role = "CUSTOMER"
-         GROUP BY w.id, w.account_code, w.current_balance, w.status, u.id, u.full_name, u.phone, u.tax_id, u.birth_date, u.email, u.created_at
+         GROUP BY w.id, w.account_code, w.current_balance, w.status, u.id, u.full_name, u.phone, u.tax_id, u.email, u.created_at
          ORDER BY w.id ASC'
     )->fetchAll();
 
@@ -826,7 +826,6 @@ if ($method === 'POST' && $action === 'caja') {
         gw_sync_wallet_pass($pdo, $walletId, false);
         if ($pointsAwarded > 0) {
             notify_customer_point_earned($pdo, $walletId, $pointsAwarded, $balanceAfter, $pointsPerCard, (string)$branch['name'], $amountCents);
-            process_pending_referral_bonus($pdo, $walletId, $purchaseId, $actor['id'], $pointsPerCard);
         }
 
         write_audit_log(

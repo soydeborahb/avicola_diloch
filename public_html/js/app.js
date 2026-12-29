@@ -1665,21 +1665,6 @@
       }
       $("#rewBox").innerHTML = boxHtml;
 
-      // Tarjeta de referidos en panel cliente
-      if ($("#refBox") && w && w.qrPayload) {
-        var refLink = location.href.split("#")[0].split("?")[0] + "?ref=" + encodeURIComponent(w.qrPayload) + "#registro";
-        state.myRefLink = refLink;
-        var rs = data.referralStats || { invitedCount: 0, rewardedCount: 0 };
-        $("#refBox").hidden = false;
-        if ($("#refStatsBadge")) {
-          $("#refStatsBadge").textContent = rs.invitedCount + " invitado(s) · +" + rs.rewardedCount + " sello(s)";
-        }
-        if ($("#refWaBtn")) {
-          var shareTxt = "¡Hola! Te invito a crear gratis tu Tarjeta Diloch de Avícola Diloch 🍗 Suma sellos en cada compra desde $10 y canjea pollo fresco o alitas gratis: " + refLink;
-          $("#refWaBtn").href = "https://wa.me/?text=" + encodeURIComponent(shareTxt);
-        }
-      }
-
       // Ocultar botón Instalar App si ya corre instalada (standalone)
       var isStandalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
       if ($("#pwaInstallRow")) $("#pwaInstallRow").style.display = isStandalone ? "none" : "flex";
@@ -1698,7 +1683,6 @@
       $("#e1").value = u.fullName || "";
       $("#e1").dataset.orig = u.fullName || "";
       $("#e2").value = u.phone || "";
-      if ($("#eBirth")) $("#eBirth").value = u.birthDate || "";
       if ($("#eTax")) $("#eTax").value = u.taxId || "";
       $("#e3").value = u.email || "";
       if ($("#profSaveRow")) $("#profSaveRow").hidden = true;
@@ -2050,7 +2034,6 @@
     var all = Array.isArray(state.adminData.clients) ? state.adminData.clients : [];
     var mode = ($("#clientFilter") && $("#clientFilter").value) || "all";
     var nowMs = Date.now();
-    var ecMonth = String((new Date(nowMs - 5 * 3600000)).getUTCMonth() + 1).padStart(2, "0");
 
     var list = all.filter(function (c) {
       var pts = Number(c.points || 0);
@@ -2062,9 +2045,6 @@
         var s = String(refDate);
         var ts = new Date(s.indexOf("T") === -1 && s.indexOf(" ") > -1 ? s.replace(" ", "T") + "Z" : s).getTime();
         return !isNaN(ts) && (nowMs - ts) > 30 * 86400000;
-      }
-      if (mode === "birthday") {
-        return c.birthDate && String(c.birthDate).slice(5, 7) === ecMonth;
       }
       return true;
     });
@@ -2086,9 +2066,8 @@
           var waLink = phoneDigits.length >= 10
             ? ' <a class="btn sm wa-btn" href="https://wa.me/' + esc(phoneDigits) + "?text=" + encodeURIComponent(waText) + '" target="_blank" rel="noopener noreferrer" title="Escribir por WhatsApp">💬</a>'
             : "";
-          var bdayIcon = (c.birthDate && String(c.birthDate).slice(5, 7) === ecMonth) ? " 🎂" : "";
           return tr([
-            esc(c.accountCode), esc(c.fullName) + bdayIcon, esc(c.phone), esc(c.email),
+            esc(c.accountCode), esc(c.fullName), esc(c.phone), esc(c.email),
             esc(c.purchaseCount), money(c.totalSpentCents),
             esc(c.points) + "/10" + (c.pendingRewardTitle ? " 🎁" : ""),
             '<div class="staff-actions"><button type="button" class="btn sm" data-act="view" data-v="' + esc(c.accountCode) + '">Ver</button>' + waLink + "</div>"
@@ -2991,12 +2970,6 @@
       } else if ($("#installModal")) {
         $("#installModal").hidden = false;
       }
-    } else if (act === "copy-ref" && state.myRefLink) {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(state.myRefLink).then(function () { toast("Enlace de invitación copiado"); }).catch(function () { window.prompt("Copia tu enlace:", state.myRefLink); });
-      } else {
-        window.prompt("Copia tu enlace:", state.myRefLink);
-      }
     } else if (act === "copy-voucher" && val) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(val).then(function () { toast("Código " + val + " copiado"); }).catch(function () { toast("Código: " + val); });
@@ -3594,8 +3567,6 @@
         return;
       }
       var regEmail = $("#r3").value.trim();
-      var storedRef = "";
-      try { storedRef = sessionStorage.getItem("diloch_ref_code") || ""; } catch (ex) {}
       state.busy = true;
       api("api/auth.php?action=register", {
         method: "POST",
@@ -3605,12 +3576,10 @@
           taxId: $("#rTax") ? $("#rTax").value.trim() : "",
           email: regEmail,
           password: $("#r4") ? $("#r4").value : "",
-          acceptedTerms: !$("#rTerms") || $("#rTerms").checked,
-          refCode: storedRef
+          acceptedTerms: !$("#rTerms") || $("#rTerms").checked
         })
       }).then(function (d) {
         if (d.user) {
-          try { sessionStorage.removeItem("diloch_ref_code"); } catch (ex) {}
           state.user = d.user;
           e.target.reset();
           toast("¡Bienvenido! Tu Tarjeta Diloch ya está lista.");
@@ -3629,19 +3598,15 @@
         $("#gTaxErr").classList.add("on");
         return;
       }
-      var gStoredRef = "";
-      try { gStoredRef = sessionStorage.getItem("diloch_ref_code") || ""; } catch (ex) {}
       state.busy = true;
       api("api/auth.php?action=complete_google_signup", {
         method: "POST",
         body: JSON.stringify({
           pendingToken: $("#gPendingToken").value,
           taxId: $("#gTaxInput").value.trim(),
-          acceptedTerms: !$("#gTerms") || $("#gTerms").checked,
-          refCode: gStoredRef
+          acceptedTerms: !$("#gTerms") || $("#gTerms").checked
         })
       }).then(function (d) {
-        try { sessionStorage.removeItem("diloch_ref_code"); } catch (ex) {}
         state.user = d.user;
         state.pendingGoogle = null;
         e.target.reset();
@@ -3697,7 +3662,6 @@
         body: JSON.stringify({
           fullName: $("#e1").value.trim(),
           phone: $("#e2").value.trim(),
-          birthDate: $("#eBirth") ? $("#eBirth").value : "",
           taxId: $("#eTax") ? $("#eTax").value.trim() : ""
         })
       }).then(function () {
@@ -4023,18 +3987,11 @@
     }
   });
 
-  // Capturar código de referido (?ref=DILOCH-...) y evento de instalación PWA
-  (function () {
-    var sp = new URLSearchParams(location.search);
-    var ref = sp.get("ref");
-    if (ref) {
-      try { sessionStorage.setItem("diloch_ref_code", ref); } catch (e) {}
-    }
-    window.addEventListener("beforeinstallprompt", function (ev) {
-      ev.preventDefault();
-      state.deferredInstallPrompt = ev;
-    });
-  })();
+  // Capturar evento de instalación PWA
+  window.addEventListener("beforeinstallprompt", function (ev) {
+    ev.preventDefault();
+    state.deferredInstallPrompt = ev;
+  });
 
   document.addEventListener("input", function (e) {
     if (e.target && e.target.id === "e1" && $("#profSaveRow")) {
