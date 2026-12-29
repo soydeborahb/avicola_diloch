@@ -139,6 +139,18 @@ function verify_same_origin(bool $allowMultipart = false): void
     }
 }
 
+function app_base_url(): string
+{
+    $cfg = load_config();
+    $appUrl = rtrim(trim((string)($cfg['app_url'] ?? '')), '/');
+    if ($appUrl === '' || stripos($appUrl, 'tudominio.com') !== false) {
+        $scheme = is_https_request() ? 'https' : 'http';
+        $host = (string)($_SERVER['HTTP_HOST'] ?? 'avicoladilochec.com');
+        $appUrl = $scheme . '://' . $host;
+    }
+    return $appUrl;
+}
+
 function default_site_settings(): array
 {
     return [
@@ -340,7 +352,7 @@ function resolve_role_permissions(string $roleCode): array
         }
     }
     if ($roleCode === 'ADMIN') {
-        return ['resumen.ver', 'caja.operar', 'clientes.ver', 'clientes.editar', 'premios.entregar', 'premios.configurar', 'sitio.gestionar', 'contabilidad.ver', 'contabilidad.registrar', 'auditoria.ver', 'roles.gestionar', 'usuarios.gestionar', 'reconciliar.ejecutar'];
+        return ['resumen.ver', 'caja.operar', 'clientes.ver', 'clientes.editar', 'compras.anular', 'premios.entregar', 'premios.configurar', 'sitio.gestionar', 'contabilidad.ver', 'contabilidad.registrar', 'auditoria.ver', 'roles.gestionar', 'usuarios.gestionar', 'reconciliar.ejecutar'];
     }
     return [];
 }

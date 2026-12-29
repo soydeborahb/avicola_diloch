@@ -13,12 +13,16 @@ Options -Indexes
   </IfModule>
 </FilesMatch>
 
-# Cabeceras de seguridad HTTP
+# Cabeceras de seguridad HTTP (cámara permitida solo en el mismo origen para escáner QR en Caja)
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "DENY"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
-  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  Header always set Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+</IfModule>
+
+<IfModule mod_mime.c>
+  AddType application/manifest+json .webmanifest
 </IfModule>
 
 # Compresión Gzip para CSS, JS, HTML y JSON

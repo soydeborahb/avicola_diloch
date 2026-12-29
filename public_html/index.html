@@ -3,13 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Avícola Diloch | Tarjeta de Fidelización y Gestión Integral</title>
+  <title>Avícola Diloch | Pollo fresco y Tarjeta de Fidelización</title>
+  <meta name="description" content="Pollo fresco en Guayaquil y tu Tarjeta Diloch digital: cada compra desde $10 suma 1 sello. Junta 10 sellos y canjea premios gratis en nuestros locales.">
+  <meta name="theme-color" content="#C8102E">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Avícola Diloch">
+  <link rel="icon" type="image/png" sizes="32x32" href="images/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="images/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_EC">
+  <meta property="og:site_name" content="Avícola Diloch">
+  <meta property="og:title" content="Avícola Diloch | Pollo fresco y Tarjeta de Fidelización">
+  <meta property="og:description" content="Cada compra desde $10 te da 1 sello. Junta 10 sellos y canjea tu premio gratis en Matriz, 15 y 4 de Noviembre o Vergeles.">
+  <meta property="og:url" content="https://avicoladilochec.com/">
+  <meta property="og:image" content="https://avicoladilochec.com/images/og-diloch.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Avícola Diloch | Tarjeta de Fidelización">
+  <meta name="twitter:description" content="Pollo fresco en Guayaquil y puntos que se suman en tu Tarjeta Diloch digital.">
+  <meta name="twitter:image" content="https://avicoladilochec.com/images/og-diloch.jpg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=12">
+  <link rel="stylesheet" href="css/styles.css?v=13">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=18" defer></script>
+  <script src="js/app.js?v=19" defer></script>
 </head>
 <body>
 
@@ -54,6 +75,18 @@
     </ul>
   </div>
 
+  <section class="sec rewards-home-sec" id="rewardsHome" hidden>
+    <div class="promos-head">
+      <div>
+        <span class="promo-kicker" style="background:var(--green)">🎁 Programa Tarjeta Diloch</span>
+        <h2>Junta 10 sellos y elige tu premio</h2>
+        <p class="small" style="margin-top:4px">Con cada compra desde $10 sumas 1 sello. Al completar tu tarjeta eliges cualquiera de estos premios gratis en tu local favorito:</p>
+      </div>
+      <a class="btn red" id="rewardsHomeCta" href="#registro">Crear mi tarjeta gratis</a>
+    </div>
+    <div class="grid" id="homeRewardsGrid"></div>
+  </section>
+
   <section class="sec promos-sec" id="promosHome" hidden>
     <div class="promos-head">
       <div>
@@ -81,7 +114,14 @@
     <div class="grid locs"></div>
   </section>
 
-  <footer>© Avícola Diloch · Guayaquil, Ecuador</footer>
+  <footer>
+    <div>© Avícola Diloch · Guayaquil, Ecuador</div>
+    <div class="footer-links">
+      <a href="#privacidad" data-legal="privacidad">Política de Privacidad (LOPDP)</a>
+      <span>·</span>
+      <a href="#terminos" data-legal="terminos">Términos del Programa</a>
+    </div>
+  </footer>
 </div>
 
 <!-- PÚBLICO: Ubicaciones -->
@@ -98,7 +138,14 @@
     <h2>Nuestras ubicaciones</h2>
     <div class="grid locs"></div>
   </section>
-  <footer>© Avícola Diloch · Guayaquil, Ecuador</footer>
+  <footer>
+    <div>© Avícola Diloch · Guayaquil, Ecuador</div>
+    <div class="footer-links">
+      <a href="#privacidad" data-legal="privacidad">Política de Privacidad (LOPDP)</a>
+      <span>·</span>
+      <a href="#terminos" data-legal="terminos">Términos del Programa</a>
+    </div>
+  </footer>
 </div>
 
 <!-- Ingresar -->
@@ -144,6 +191,10 @@
       <input id="r3" type="email" required autocomplete="email">
       <label for="r4">Contraseña</label>
       <input id="r4" type="password" minlength="6" required autocomplete="new-password">
+      <label class="check-inline legal-check" style="margin-top:14px">
+        <input id="rTerms" type="checkbox" required>
+        <span>Acepto la <a href="#privacidad" data-legal="privacidad">Política de Privacidad (LOPDP Ecuador)</a> y los <a href="#terminos" data-legal="terminos">Términos de la Tarjeta Diloch</a>.</span>
+      </label>
       <div class="row"><button class="btn red" type="submit">Crear mi tarjeta</button></div>
       <div class="msg err" id="regErr"></div>
       <p class="small">¿Ya tienes cuenta? <a href="#ingresar">Ingresar</a></p>
@@ -159,10 +210,29 @@
       <h2>Recuperar contraseña</h2>
       <p class="small" style="margin-top:0">Escribe tu correo y te enviaremos un enlace para crear una nueva contraseña.</p>
       <label for="c1">Correo</label>
-      <input id="c1" type="email" required>
+      <input id="c1" type="email" required autocomplete="email">
       <div class="row"><button class="btn red" type="submit">Enviar enlace</button></div>
       <div class="msg" id="recMsg"></div>
       <p class="small"><a href="#ingresar">Volver a ingresar</a></p>
+    </form>
+  </div>
+</div>
+
+<!-- Restablecer contraseña (desde enlace de correo) -->
+<div id="v-restablecer" class="view">
+  <header class="top"><a class="logo" href="#inicio">Avícola <span>Diloch</span></a></header>
+  <div class="auth">
+    <form class="box" data-form="reset_password">
+      <h2>Crear nueva contraseña</h2>
+      <p class="small" style="margin-top:0">Ingresa tu nueva contraseña para volver a acceder a tu Tarjeta Diloch.</p>
+      <input type="hidden" id="rsToken" value="">
+      <label for="rs1">Nueva contraseña (mín. 6 caracteres)</label>
+      <input id="rs1" type="password" minlength="6" maxlength="128" required autocomplete="new-password">
+      <label for="rs2">Confirmar nueva contraseña</label>
+      <input id="rs2" type="password" minlength="6" maxlength="128" required autocomplete="new-password">
+      <div class="row"><button class="btn red" type="submit">Guardar nueva contraseña</button></div>
+      <div class="msg" id="rsMsg"></div>
+      <p class="small"><a href="#ingresar">Ir a ingresar</a> · <a href="#recuperar">Solicitar otro enlace</a></p>
     </form>
   </div>
 </div>
@@ -339,7 +409,10 @@
           </p>
 
           <label for="k1">Código QR del cliente (opcional si el XML ya trae su Cédula/RUC)</label>
-          <input id="k1" placeholder="Escanea DILOCH-D001 o deja vacío para buscar por Cédula del XML" autocomplete="off">
+          <div class="qr-input-row">
+            <input id="k1" placeholder="Escanea DILOCH-D001 o deja vacío para buscar por Cédula del XML" autocomplete="off">
+            <button type="button" class="btn sm" data-act="open-qr-scan">📷 Escanear QR</button>
+          </div>
           <div id="cfound" class="small"></div>
 
           <div class="dropzone" id="xmlDrop" tabindex="0">
@@ -362,7 +435,7 @@
           <summary>⚙️ ¿Cómo automatizar 100% sin subir archivos manualmente? (Carpeta vigilada)</summary>
           <p class="small">
             Si tu software de facturación guarda los <code>.xml</code> en una carpeta fija de Windows (por ejemplo <code>C:\FacturasSRI\XML</code>),
-            ejecuta el script <code>tools/watch-sri-xml.ps1</code> incluido en el proyecto apuntando a <code>https://tudominio.com/api/sri_webhook.php</code> con tu clave <code>sri_webhook_key</code>.
+            ejecuta el script <code>tools/watch-sri-xml.ps1</code> incluido en el proyecto apuntando a <code>https://avicoladilochec.com/api/sri_webhook.php</code> con tu clave <code>sri_webhook_key</code>.
             Cada factura nueva se enviará sola a la web en segundos.
           </p>
         </details>
@@ -390,8 +463,15 @@
       <!-- CLIENTES -->
       <section class="pane" id="a-clientes">
         <h1>Clientes</h1>
-        <label for="qs" style="margin-top:0">Buscar</label>
-        <input id="qs" placeholder="Nombre, correo, celular o código" style="max-width:420px;margin-bottom:16px">
+        <div class="filters" style="margin-bottom:16px">
+          <div style="max-width:420px">
+            <label for="qs">Buscar</label>
+            <input id="qs" placeholder="Nombre, cédula/RUC, correo, celular o código">
+          </div>
+          <div class="filter-actions">
+            <button type="button" class="btn sm" data-act="export-clients">📥 Exportar Clientes CSV (Excel)</button>
+          </div>
+        </div>
         <div class="wrap">
           <table>
             <thead><tr><th>Código</th><th>Nombre</th><th>Celular</th><th>Correo</th><th>Compras</th><th>Gastado</th><th>Puntos</th><th></th></tr></thead>
@@ -818,6 +898,49 @@
       <button type="button" class="btn sm ghost" id="invClose" aria-label="Cerrar">✕ Cerrar</button>
     </div>
     <div id="invModalBody"></div>
+  </div>
+</div>
+
+<div class="modal-back" id="qrScanModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="qrScanTitle" style="max-width:520px">
+    <div class="modal-head">
+      <h2 id="qrScanTitle" style="margin:0">📷 Escanear QR del cliente</h2>
+      <button type="button" class="btn sm ghost" id="qrScanClose" aria-label="Cerrar">✕ Cerrar</button>
+    </div>
+    <div class="qr-video-wrap">
+      <video id="qrVideo" playsinline autoplay muted></video>
+      <div class="qr-frame" aria-hidden="true"></div>
+    </div>
+    <p class="small" id="qrScanStatus" style="margin:10px 0 0;text-align:center">Apunta la cámara al código QR de la Tarjeta Diloch del cliente (web o Google Wallet).</p>
+  </div>
+</div>
+
+<div class="modal-back" id="legalModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="legalTitle">
+    <div class="modal-head">
+      <h2 id="legalTitle" style="margin:0">Política de Privacidad y Términos</h2>
+      <button type="button" class="btn sm ghost" id="legalClose" aria-label="Cerrar">✕ Cerrar</button>
+    </div>
+    <div class="subtabs" id="legalTabs" style="margin-top:0">
+      <button type="button" class="on" data-legal-tab="privacidad">🔒 Política de Privacidad (LOPDP)</button>
+      <button type="button" data-legal-tab="terminos">📜 Términos Tarjeta Diloch</button>
+    </div>
+    <div class="legal-body" id="legal-privacidad">
+      <h3>Política de Privacidad y Protección de Datos (LOPDP Ecuador)</h3>
+      <p><b>Responsable del tratamiento:</b> Avícola Diloch (Guayaquil, Ecuador).</p>
+      <p><b>Datos que recolectamos:</b> Nombre completo, número de celular, correo electrónico, número de Cédula o RUC y el historial de compras y canjes asociados a tu Tarjeta Diloch.</p>
+      <p><b>Finalidad:</b> Administrar tu tarjeta digital de fidelización, validar tus facturas electrónicas del SRI para acreditar sellos automáticamente, gestionar la entrega de premios en nuestros locales y brindarte soporte o avisos promocionales (si los autorizas).</p>
+      <p><b>Conservación y seguridad:</b> Tus datos se almacenan en servidores seguros con cifrado de contraseñas y sesiones protegidas. No vendemos ni cedemos tu información personal a terceros.</p>
+      <p><b>Tus derechos (LOPDP):</b> Puedes ejercer tus derechos de acceso, rectificación, actualización, eliminación u oposición escribiendo a nuestro correo de soporte (<span id="legalSupportEmail">soporte@avicoladiloch.com</span>) o desde tu panel <b>Mi perfil</b>.</p>
+    </div>
+    <div class="legal-body" id="legal-terminos" hidden>
+      <h3>Términos del Programa de Fidelización Tarjeta Diloch</h3>
+      <p><b>1. Acumulación de sellos:</b> Por cada compra igual o superior a $10 en nuestras sucursales activas de Guayaquil (Matriz, 15 y 4 de Noviembre y Vergeles), sumas 1 sello al presentar tu código QR o facturar con tu Cédula/RUC registrada.</p>
+      <p><b>2. Canje de premios:</b> Al completar 10 sellos podrás elegir uno de los premios vigentes desde tu panel web y retirarlo personalmente en cualquiera de nuestros locales presentando tu código de canje.</p>
+      <p><b>3. Uso personal:</b> Los sellos y premios no equivalen a dinero en efectivo, no admiten recargas externas ni transferencias entre cuentas de clientes.</p>
+      <p><b>4. Pedidos y promociones:</b> Este sitio web muestra promociones vigentes para pedidos presenciales en local o por WhatsApp; no procesa cobros ni pagos con tarjeta en línea.</p>
+      <p><b>5. Modificaciones:</b> Avícola Diloch podrá actualizar premios vigentes, horarios o promociones informándolo en la plataforma.</p>
+    </div>
   </div>
 </div>
 

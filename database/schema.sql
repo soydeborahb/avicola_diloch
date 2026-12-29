@@ -398,7 +398,7 @@ CREATE TABLE IF NOT EXISTS `promotions` (
 
 -- Seeds idempotentes: roles base, sucursales, productos, premios, ajustes y plan de cuentas
 INSERT IGNORE INTO `roles` (`code`, `name`, `description`, `permissions`, `is_system`) VALUES
-  ('ADMIN', 'Administrador', 'Control total del sistema, roles, contabilidad, caja y auditoría', '["resumen.ver","caja.operar","clientes.ver","clientes.editar","premios.entregar","premios.configurar","sitio.gestionar","contabilidad.ver","contabilidad.registrar","auditoria.ver","roles.gestionar","usuarios.gestionar","reconciliar.ejecutar"]', 1),
+  ('ADMIN', 'Administrador', 'Control total del sistema, roles, contabilidad, caja y auditoría', '["resumen.ver","caja.operar","clientes.ver","clientes.editar","compras.anular","premios.entregar","premios.configurar","sitio.gestionar","contabilidad.ver","contabilidad.registrar","auditoria.ver","roles.gestionar","usuarios.gestionar","reconciliar.ejecutar"]', 1),
   ('OPERATOR', 'Cajero / Operador', 'Registra ventas en caja, consulta clientes y entrega premios', '["resumen.ver","caja.operar","clientes.ver","premios.entregar"]', 1),
   ('AUDITOR', 'Auditor', 'Acceso de solo lectura a auditoría forense, IPs, conciliación y reportes', '["resumen.ver","clientes.ver","contabilidad.ver","auditoria.ver"]', 1),
   ('CONTADOR', 'Contador', 'Gestiona ingresos, egresos, libro diario, balance general y cuadro de caja', '["resumen.ver","contabilidad.ver","contabilidad.registrar"]', 0),

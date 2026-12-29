@@ -21,6 +21,7 @@
     ["caja.operar", "Operar Caja y registrar ventas"],
     ["clientes.ver", "Consultar clientes e historial"],
     ["clientes.editar", "Editar datos básicos de clientes"],
+    ["compras.anular", "Anular compras manuales (reverso auditado)"],
     ["premios.entregar", "Entregar premios en local"],
     ["premios.configurar", "Editar opciones de premio"],
     ["sitio.gestionar", "Gestionar promociones, banner, horarios, precios y WhatsApp"],
@@ -34,7 +35,7 @@
 
   var PANES = ["panel", "tarjeta", "mis-ubicaciones", "perfil", "ajustes", "soporte"];
   var ADM = ["admin", "caja", "clientes", "premios", "sitio", "contabilidad", "roles", "auditoria", "qr-registro"];
-  var PUB = ["inicio", "ubicaciones", "ingresar", "registro", "recuperar"];
+  var PUB = ["inicio", "ubicaciones", "ingresar", "registro", "recuperar", "restablecer"];
   var DEMO_STORAGE_KEY = "diloch_local_preview_v3";
   var CHART_COLORS = ["#C8102E", "#2F7D3B", "#FFC72C", "#3A1410", "#D95D39", "#4A7C59"];
 
@@ -52,6 +53,7 @@
     products: FALLBACK_PRODUCTS,
     siteSettings: Object.assign({}, DEFAULT_SITE_SETTINGS),
     promotions: [],
+    rewardOptions: [],
     siteAdminData: null,
     editingRoleCode: null,
     pointsPerCard: 10,
@@ -1403,17 +1405,46 @@
       }).join("");
     }
 
-    // Contacto en Soporte del cliente
+    // Premios ganables visibles en el Inicio
+    var rewSec = $("#rewardsHome");
+    var rewGrid = $("#homeRewardsGrid");
+    var rewCta = $("#rewardsHomeCta");
+    var rewOpts = Array.isArray(state.rewardOptions) ? state.rewardOptions : [];
+    if (rewSec && rewGrid) {
+      rewSec.hidden = rewOpts.length === 0;
+      var rewIcons = ["🍗", "🎁", "🏷️", "⭐", "🎉"];
+      rewGrid.innerHTML = rewOpts.map(function (o, idx) {
+        var ptsReq = Number(o.points_required || state.pointsPerCard || 10);
+        return '<div class="reward-home-card">' +
+          '<div class="reward-home-icon" aria-hidden="true">' + rewIcons[idx % rewIcons.length] + "</div>" +
+          '<div><h3>' + esc(o.title) + "</h3><p>Canjeable al completar " + esc(ptsReq) + " sellos</p></div>" +
+          "</div>";
+      }).join("");
+      if (rewCta) {
+        if (state.user) {
+          rewCta.href = state.user.role === "CUSTOMER" ? "#tarjeta" : "#premios";
+          rewCta.textContent = state.user.role === "CUSTOMER" ? "Ver mi tarjeta y sellos" : "Gestionar premios";
+        } else {
+          rewCta.href = "#registro";
+          rewCta.textContent = "Crear mi tarjeta gratis";
+        }
+      }
+    }
+
+    // Contacto en Soporte del cliente y Modal Legal
     var supWa = $("#supportWaBtn");
     if (supWa) {
       supWa.hidden = !mainWa;
       if (mainWa) supWa.href = mainWa;
     }
+    var mail = String(s.support_email || "soporte@avicoladiloch.com").trim();
     var supMail = $("#supportMailBtn");
     if (supMail) {
-      var mail = String(s.support_email || "soporte@avicoladiloch.com").trim();
       supMail.href = "mailto:" + mail;
       supMail.textContent = "✉️ " + mail;
+    }
+    if ($("#legalSupportEmail")) {
+      $("#legalSupportEmail").textContent = mail;
     }
 
     var hashNow = (location.hash || "#inicio").slice(1).split("?")[0];
@@ -1428,6 +1459,7 @@
         state.siteSettings = Object.assign({}, DEFAULT_SITE_SETTINGS, data.siteSettings);
       }
       if (Array.isArray(data.promotions)) state.promotions = data.promotions;
+      if (Array.isArray(data.rewardOptions)) state.rewardOptions = data.rewardOptions;
       state.pointsPerCard = data.pointsPerCard || 10;
       state.minPurchaseDollars = data.minPurchaseDollars || 10;
       renderBranchesAndProducts();
@@ -1547,9 +1579,140 @@
       });
   }
 
+  function openLegalModal(tab) {
+    var modal = $("#legalModal");
+    if (!modal) return;
+    var active = tab === "terminos" ? "terminos" : "privacidad";
+    $$("#legalTabs button[data-legal-tab]").forEach(function (b) {
+      b.classList.toggle("on", b.dataset.legalTab === active);
+    });
+    if ($("#legal-privacidad")) $("#legal-privacidad").hidden = active !== "privacidad";
+    if ($("#legal-terminos")) $("#legal-terminos").hidden = active !== "terminos";
+    modal.hidden = false;
+  }
+
+  /* ---------- ESCÁNER DE QR CON CÁMARA EN CAJA ---------- */
+  var qrScanState = { stream: null, rafId: 0, active: false, canvas: null, ctx: null };
+
+  function stopQrScanner() {
+    qrScanState.active = false;
+    if (qrScanState.rafId) {
+      cancelAnimationFrame(qrScanState.rafId);
+      qrScanState.rafId = 0;
+    }
+    if (qrScanState.stream) {
+      qrScanState.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      qrScanState.stream = null;
+    }
+    var vid = $("#qrVideo");
+    if (vid) vid.srcObject = null;
+    if ($("#qrScanModal")) $("#qrScanModal").hidden = true;
+  }
+
+  function loadJsQrFallback() {
+    if (typeof window.jsQR === "function") return Promise.resolve(window.jsQR);
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js";
+      s.async = true;
+      s.onload = function () {
+        if (typeof window.jsQR === "function") resolve(window.jsQR);
+        else reject(new Error("No se pudo iniciar el lector QR."));
+      };
+      s.onerror = function () { reject(new Error("Sin conexión para cargar el lector QR.")); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function handleScannedQrText(rawText) {
+    var codeOnly = normalizeCode(rawText);
+    if (!codeOnly) return false;
+    var fullCode = "DILOCH-" + codeOnly;
+    stopQrScanner();
+    if ($("#k1")) $("#k1").value = fullCode;
+    if ($("#km1")) $("#km1").value = fullCode;
+    if ($("#cfound")) $("#cfound").textContent = "Buscando " + fullCode + "...";
+    api("api/admin.php?action=client&code=" + encodeURIComponent(fullCode)).then(function (d) {
+      if ($("#cfound")) $("#cfound").textContent = "Cliente: " + d.client.fullName + " · " + d.client.points + "/10 puntos";
+      toast("QR escaneado: " + d.client.fullName + " (" + fullCode + ")");
+    }).catch(function () {
+      if ($("#cfound")) $("#cfound").textContent = "Código leído (" + fullCode + "), pero no encontramos ese cliente.";
+      toast("QR leído: " + fullCode);
+    });
+    return true;
+  }
+
+  function openQrScanner() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast("Tu navegador no permite acceso a la cámara. Usa un lector USB o ingresa el código.");
+      return;
+    }
+    var modal = $("#qrScanModal");
+    var vid = $("#qrVideo");
+    var st = $("#qrScanStatus");
+    if (!modal || !vid) return;
+
+    modal.hidden = false;
+    if (st) st.textContent = "Abriendo cámara...";
+
+    var detectorPromise = (typeof window.BarcodeDetector === "function")
+      ? Promise.resolve(new window.BarcodeDetector({ formats: ["qr_code"] }))
+      : loadJsQrFallback().then(function () { return null; });
+
+    Promise.all([
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false }),
+      detectorPromise
+    ]).then(function (res) {
+      var stream = res[0];
+      var nativeDetector = res[1];
+      qrScanState.stream = stream;
+      qrScanState.active = true;
+      vid.srcObject = stream;
+      vid.play().catch(function () {});
+      if (st) st.textContent = "Apunta la cámara al código QR de la Tarjeta Diloch del cliente.";
+
+      if (!qrScanState.canvas) {
+        qrScanState.canvas = document.createElement("canvas");
+        qrScanState.ctx = qrScanState.canvas.getContext("2d", { willReadFrequently: true });
+      }
+
+      function tick() {
+        if (!qrScanState.active) return;
+        if (vid.readyState >= 2 && vid.videoWidth > 0) {
+          if (nativeDetector) {
+            nativeDetector.detect(vid).then(function (codes) {
+              if (!qrScanState.active) return;
+              if (codes && codes.length && codes[0].rawValue && handleScannedQrText(codes[0].rawValue)) return;
+              qrScanState.rafId = requestAnimationFrame(tick);
+            }).catch(function () {
+              if (qrScanState.active) qrScanState.rafId = requestAnimationFrame(tick);
+            });
+            return;
+          } else if (typeof window.jsQR === "function") {
+            qrScanState.canvas.width = vid.videoWidth;
+            qrScanState.canvas.height = vid.videoHeight;
+            qrScanState.ctx.drawImage(vid, 0, 0, vid.videoWidth, vid.videoHeight);
+            var imgData = qrScanState.ctx.getImageData(0, 0, vid.videoWidth, vid.videoHeight);
+            var found = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: "dontInvert" });
+            if (found && found.data && handleScannedQrText(found.data)) return;
+          }
+        }
+        qrScanState.rafId = requestAnimationFrame(tick);
+      }
+      qrScanState.rafId = requestAnimationFrame(tick);
+    }).catch(function (err) {
+      stopQrScanner();
+      toast(err && err.name === "NotAllowedError"
+        ? "Permiso de cámara denegado. Habilita la cámara para avicoladilochec.com en tu navegador."
+        : (err && err.message) || "No se pudo abrir la cámara.");
+    });
+  }
+
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && $("#invModal") && !$("#invModal").hidden) {
-      $("#invModal").hidden = true;
+    if (e.key === "Escape") {
+      if ($("#invModal") && !$("#invModal").hidden) $("#invModal").hidden = true;
+      if ($("#legalModal") && !$("#legalModal").hidden) $("#legalModal").hidden = true;
+      if ($("#qrScanModal") && !$("#qrScanModal").hidden) stopQrScanner();
     }
   });
 
@@ -1569,8 +1732,12 @@
       }
 
       var canEditClient = hasPerm("clientes.editar");
+      var canReverse = hasPerm("compras.anular");
       var editClientHtml = canEditClient
-        ? '<details style="margin-top:16px"><summary>✏️ Editar datos básicos del cliente (Nombre, Cédula/RUC, Celular, Correo)</summary>' +
+        ? '<div class="row" style="margin-top:12px">' +
+          '<button type="button" class="btn sm" data-act="client-reset-pass" data-v="' + esc(c.userId || "") + '">🔑 Restablecer contraseña del cliente</button>' +
+          "</div>" +
+          '<details style="margin-top:14px"><summary>✏️ Editar datos básicos del cliente (Nombre, Cédula/RUC, Celular, Correo)</summary>' +
           '<form data-form="client_update" style="margin-top:12px">' +
           '<input type="hidden" id="ecUid" value="' + esc(c.userId || "") + '">' +
           '<div class="grid2" style="gap:12px">' +
@@ -1583,18 +1750,33 @@
           "</form></details>"
         : "";
 
+      var headCols = canReverse
+        ? "<tr><th>Fecha</th><th>Sucursal</th><th>Producto</th><th>Total</th><th>Puntos</th><th>Acción</th></tr>"
+        : "<tr><th>Fecha</th><th>Sucursal</th><th>Producto</th><th>Total</th><th>Puntos</th></tr>";
+
       $("#cdet").innerHTML =
         '<div class="card" style="margin-top:20px"><h3>' + esc(c.fullName) + " · " + esc(c.accountCode) + "</h3>" +
         "<p>📞 " + esc(c.phone || "-") + " · ✉️ " + esc(c.email) + " · 🪪 Cédula/RUC: <b>" + esc(c.taxId || "Sin registrar") + "</b></p>" +
         "<p>Gastado: <b>" + money(c.totalSpentCents) + "</b> · Puntos: <b>" + c.points + "/10</b> · Premios retirados: <b>" + c.deliveredRedemptions.length + "</b></p>" +
         stHtml +
         editClientHtml +
-        '<h3 style="margin-top:18px">Compras</h3><div class="wrap"><table><thead><tr><th>Fecha</th><th>Sucursal</th><th>Producto</th><th>Total</th><th>Puntos</th></tr></thead><tbody>' +
+        '<h3 style="margin-top:18px">Compras</h3><div class="wrap"><table><thead>' + headCols + "</thead><tbody>" +
         (data.purchases.length
           ? data.purchases.map(function (p) {
-              return trClick([fmtDate(p.created_at), esc(p.branch_name), formatProdCell(p), money(p.amount_cents), '<span class="pts' + (Number(p.points_awarded) ? "" : " no") + '">' + (Number(p.points_awarded) ? "+" + p.points_awarded + " punto" : esc(p.note)) + "</span>"], p.id);
+              var isVoid = String(p.note || "").indexOf("[ANULADA]") === 0;
+              var ptsHtml = isVoid
+                ? '<span class="badge err">' + esc(p.note) + "</span>"
+                : '<span class="pts' + (Number(p.points_awarded) ? "" : " no") + '">' + (Number(p.points_awarded) ? "+" + p.points_awarded + " punto" : esc(p.note)) + "</span>";
+              var cells = [fmtDate(p.created_at), esc(p.branch_name), formatProdCell(p), money(p.amount_cents), ptsHtml];
+              if (canReverse) {
+                var actCell = (p.source === "MANUAL" && !isVoid)
+                  ? '<button type="button" class="btn sm ghost" data-act="reverse-purchase" data-v="' + esc(p.id) + '" title="Anulación auditada de compra manual">↩️ Anular</button>'
+                  : (p.source === "XML_SRI" ? '<span class="badge mute">XML SRI</span>' : "");
+                cells.push(actCell);
+              }
+              return trClick(cells, p.id);
             }).join("")
-          : tr(["Sin compras", "", "", "", ""])) +
+          : tr(canReverse ? ["Sin compras", "", "", "", "", ""] : ["Sin compras", "", "", "", ""])) +
         "</tbody></table></div></div>";
     }).catch(function () { $("#cdet").innerHTML = ""; });
   }
@@ -2176,7 +2358,24 @@
       renderRegQRs();
     } else if (h === "inicio") {
       renderRegQRs();
+      renderSitePublicContent();
+    } else if (h === "restablecer") {
+      var tok = "";
+      var tm = location.hash.match(/[?&]token=([a-f0-9]+)/i);
+      if (tm) tok = tm[1];
+      if (!tok) tok = new URLSearchParams(location.search).get("token") || "";
+      if ($("#rsToken")) $("#rsToken").value = tok;
+      if ($("#rsMsg")) {
+        if (!tok) {
+          $("#rsMsg").textContent = "Este enlace no contiene un código de recuperación válido. Solicita uno nuevo en 'Olvidé mi contraseña'.";
+          $("#rsMsg").className = "msg err on";
+        } else {
+          $("#rsMsg").textContent = "";
+          $("#rsMsg").className = "msg";
+        }
+      }
     }
+    if (h !== "caja" && qrScanState.active) stopQrScanner();
     updateWhatsAppFloatVisibility(isA);
     window.scrollTo(0, 0);
   }
@@ -2206,9 +2405,26 @@
       return;
     }
 
-    var pRow = e.target.closest("[data-purchase-id]");
-    if (pRow) {
-      openPurchaseDetail(pRow.dataset.purchaseId);
+    var legalTrigger = e.target.closest("[data-legal]");
+    if (legalTrigger) {
+      e.preventDefault();
+      openLegalModal(legalTrigger.dataset.legal);
+      return;
+    }
+
+    var legalTabBtn = e.target.closest("#legalTabs button[data-legal-tab]");
+    if (legalTabBtn) {
+      openLegalModal(legalTabBtn.dataset.legalTab);
+      return;
+    }
+
+    if (e.target.id === "legalClose" || e.target.id === "legalModal") {
+      if ($("#legalModal")) $("#legalModal").hidden = true;
+      return;
+    }
+
+    if (e.target.id === "qrScanClose" || e.target.id === "qrScanModal") {
+      stopQrScanner();
       return;
     }
 
@@ -2218,13 +2434,74 @@
     }
 
     var b = e.target.closest("[data-act]");
-    if (!b || state.busy) return;
+    if (!b) {
+      var pRow = e.target.closest("[data-purchase-id]");
+      if (pRow) {
+        openPurchaseDetail(pRow.dataset.purchaseId);
+      }
+      return;
+    }
+    if (state.busy) return;
     var act = b.dataset.act;
     var val = b.dataset.v;
     trackClick("action:" + act, b.textContent.trim());
 
     if (act === "view") {
       renderClientDetail(val);
+    } else if (act === "open-qr-scan") {
+      openQrScanner();
+    } else if (act === "export-clients") {
+      var clientsList = (state.adminData && Array.isArray(state.adminData.clients)) ? state.adminData.clients : [];
+      if (!clientsList.length) { toast("No hay clientes para exportar."); return; }
+      downloadCsv(
+        "clientes-avicola-diloch-" + todayStr() + ".csv",
+        ["Código", "Nombre", "Cédula / RUC", "Celular", "Correo", "Compras", "Total Gastado ($)", "Puntos", "Premio Pendiente"],
+        clientsList.map(function (c) {
+          return [
+            "DILOCH-" + c.accountCode,
+            c.fullName || "",
+            c.taxId || "",
+            c.phone || "",
+            c.email || "",
+            c.purchaseCount || 0,
+            (Number(c.totalSpentCents || 0) / 100).toFixed(2),
+            c.points || 0,
+            c.pendingRewardTitle || ""
+          ];
+        })
+      );
+      toast("Lista de clientes exportada en CSV");
+    } else if (act === "client-reset-pass") {
+      var cUid = Number(val);
+      if (!cUid) return;
+      var newClientPwd = window.prompt("Ingresa la nueva contraseña temporal para este cliente (mínimo 6 caracteres):");
+      if (!newClientPwd) return;
+      if (newClientPwd.length < 6) { toast("La contraseña debe tener al menos 6 caracteres."); return; }
+      state.busy = true;
+      api("api/admin.php?action=client_reset_password", {
+        method: "POST",
+        body: JSON.stringify({ userId: cUid, newPassword: newClientPwd })
+      }).then(function () {
+        toast("Contraseña del cliente actualizada y sesiones anteriores cerradas.");
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
+    } else if (act === "reverse-purchase") {
+      var pidRev = Number(val);
+      if (!pidRev) return;
+      var revReason = window.prompt("Motivo de anulación de esta compra manual (quedará en auditoría, mínimo 5 caracteres):");
+      if (!revReason) return;
+      revReason = revReason.trim();
+      if (revReason.length < 5) { toast("Escribe un motivo más descriptivo (mínimo 5 caracteres)."); return; }
+      if (!window.confirm("¿Confirmas anular esta compra manual? Se reversará el punto en el libro mayor y se anulará el asiento contable.")) return;
+      state.busy = true;
+      api("api/admin.php?action=reverse_manual_purchase", {
+        method: "POST",
+        body: JSON.stringify({ purchaseId: pidRev, reason: revReason })
+      }).then(function (res) {
+        toast("Compra anulada · Reverso: -" + (res.pointsReversed || 0) + " pt (Saldo: " + res.balanceAfter + "/10)");
+        return renderAdminPanel("clientes");
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
     } else if (act === "google-wallet") {
       state.busy = true;
       var gwBtn = $("#googleWalletBtn");
@@ -2657,13 +2934,19 @@
 
     if (f === "register") {
       $("#regErr").classList.remove("on");
+      if ($("#rTerms") && !$("#rTerms").checked) {
+        $("#regErr").textContent = "Debes aceptar la Política de Privacidad y los Términos del Programa.";
+        $("#regErr").classList.add("on");
+        return;
+      }
       state.busy = true;
       api("api/auth.php?action=register", {
         method: "POST",
         body: JSON.stringify({
           fullName: $("#r1").value.trim(), phone: $("#r2").value.trim(),
           taxId: $("#rTax") ? $("#rTax").value.trim() : "",
-          email: $("#r3").value.trim(), password: $("#r4").value
+          email: $("#r3").value.trim(), password: $("#r4").value,
+          acceptedTerms: !$("#rTerms") || $("#rTerms").checked
         })
       }).then(function (d) {
         state.user = d.user;
@@ -2679,9 +2962,38 @@
     if (f === "recover") {
       state.busy = true;
       api("api/auth.php?action=recover", { method: "POST", body: JSON.stringify({ email: $("#c1").value.trim() }) })
-        .then(function (d) { $("#recMsg").textContent = d.message; $("#recMsg").classList.add("on"); })
+        .then(function (d) { $("#recMsg").textContent = d.message; $("#recMsg").className = "msg on"; })
         .catch(function (err) { toast(err.message); })
         .finally(function () { state.busy = false; });
+    }
+
+    if (f === "reset_password") {
+      var tokVal = $("#rsToken") ? $("#rsToken").value.trim() : "";
+      var p1 = $("#rs1").value;
+      var p2 = $("#rs2").value;
+      if (!tokVal) {
+        $("#rsMsg").textContent = "Enlace de recuperación inválido. Solicita uno nuevo.";
+        $("#rsMsg").className = "msg err on";
+        return;
+      }
+      if (p1 !== p2) {
+        $("#rsMsg").textContent = "Las contraseñas no coinciden.";
+        $("#rsMsg").className = "msg err on";
+        return;
+      }
+      state.busy = true;
+      api("api/auth.php?action=reset_password", {
+        method: "POST",
+        body: JSON.stringify({ token: tokVal, newPassword: p1 })
+      }).then(function (d) {
+        $("#rsMsg").textContent = d.message || "Contraseña actualizada. Redirigiendo...";
+        $("#rsMsg").className = "msg on";
+        e.target.reset();
+        setTimeout(function () { location.hash = "ingresar"; }, 1600);
+      }).catch(function (err) {
+        $("#rsMsg").textContent = err.message || "No se pudo restablecer la contraseña.";
+        $("#rsMsg").className = "msg err on";
+      }).finally(function () { state.busy = false; });
     }
 
     if (f === "profile") {
@@ -2736,7 +3048,7 @@
       if (!list.length) { toast("Ingresa al menos una opción."); return; }
       state.busy = true;
       api("api/admin.php?action=options", { method: "PUT", body: JSON.stringify({ options: list }) })
-        .then(function () { toast("Opciones guardadas"); return renderAdminPanel("premios"); })
+        .then(function () { toast("Opciones guardadas"); loadPublicConfig(); return renderAdminPanel("premios"); })
         .catch(function (err) { toast(err.message); })
         .finally(function () { state.busy = false; });
     }

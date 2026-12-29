@@ -8,7 +8,8 @@ declare(strict_types=1);
  */
 return [
     'app_env' => 'production', // 'development' en local, 'production' en Hostinger
-    'app_url' => 'https://tudominio.com',
+    'app_url' => 'https://avicoladilochec.com',
+    'mail_from' => 'no-reply@avicoladilochec.com',
 
     'db_host' => 'localhost',
     'db_port' => 3306,

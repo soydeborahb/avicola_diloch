@@ -228,7 +228,7 @@ if ($method === 'GET' && $action === 'client') {
     $walletId = (int)$client['walletId'];
 
     $pSt = $pdo->prepare(
-        'SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note, p.created_at, b.name AS branch_name
+        'SELECT p.id, p.product_name, p.quantity, p.amount_cents, p.points_awarded, p.note, p.source, p.ledger_entry_id, p.created_at, b.name AS branch_name
          FROM purchases p
          INNER JOIN branches b ON b.id = p.branch_id
          WHERE p.wallet_id = ?
@@ -346,6 +346,172 @@ if ($method === 'PUT' && $action === 'client_update') {
     );
 
     json_response(200, ['ok' => true]);
+}
+
+if ($method === 'POST' && $action === 'client_reset_password') {
+    $actor = require_permission('clientes.editar');
+    $body = read_json_body();
+    $userId = (int)($body['userId'] ?? 0);
+    $newPassword = (string)($body['newPassword'] ?? '');
+
+    if ($userId <= 0 || strlen($newPassword) < 6 || strlen($newPassword) > 128) {
+        json_error(400, 'La nueva contraseña debe tener al menos 6 caracteres.');
+    }
+
+    $st = $pdo->prepare('SELECT id, email, full_name FROM users WHERE id = ? AND role = "CUSTOMER" LIMIT 1');
+    $st->execute([$userId]);
+    $target = $st->fetch();
+    if (!$target) {
+        json_error(404, 'Cliente no encontrado.');
+    }
+
+    $hash = password_hash($newPassword, PASSWORD_DEFAULT);
+    $pdo->prepare('UPDATE users SET password_hash = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ? AND role = "CUSTOMER"')
+        ->execute([$hash, $userId]);
+    $pdo->prepare('UPDATE user_sessions SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND revoked_at IS NULL')
+        ->execute([$userId]);
+
+    write_audit_log(
+        $actor['id'],
+        'CLIENT_PASSWORD_RESET_BY_ADMIN',
+        'USER',
+        (string)$userId,
+        ['email' => $target['email']],
+        'SECURITY',
+        "Restableció contraseña del cliente {$target['email']} desde Admin"
+    );
+
+    json_response(200, ['ok' => true]);
+}
+
+if ($method === 'POST' && $action === 'reverse_manual_purchase') {
+    $actor = require_permission('compras.anular');
+    $body = read_json_body();
+    $purchaseId = (int)($body['purchaseId'] ?? 0);
+    $reason = mb_substr(trim((string)($body['reason'] ?? '')), 0, 140);
+
+    if ($purchaseId <= 0) {
+        json_error(400, 'ID de compra inválido.');
+    }
+    if (mb_strlen($reason) < 5) {
+        json_error(400, 'Ingresa un motivo de anulación (mínimo 5 caracteres) para auditoría.');
+    }
+
+    $reverseKey = 'reverse-purchase-' . $purchaseId;
+
+    $pdo->beginTransaction();
+    try {
+        $pSt = $pdo->prepare('SELECT * FROM purchases WHERE id = ? LIMIT 1 FOR UPDATE');
+        $pSt->execute([$purchaseId]);
+        $purchase = $pSt->fetch();
+        if (!$purchase) {
+            $pdo->rollBack();
+            json_error(404, 'Compra no encontrada.');
+        }
+        if ((string)$purchase['source'] !== 'MANUAL') {
+            $pdo->rollBack();
+            json_error(400, 'Solo se pueden anular compras manuales; las facturas XML del SRI son inmutables.');
+        }
+        if (str_starts_with((string)($purchase['note'] ?? ''), '[ANULADA]')) {
+            $pdo->rollBack();
+            json_error(409, 'Esta compra manual ya fue anulada previamente.');
+        }
+
+        $dupSt = $pdo->prepare('SELECT id FROM ledger_entries WHERE idempotency_key = ? LIMIT 1');
+        $dupSt->execute([$reverseKey]);
+        if ($dupSt->fetch()) {
+            $pdo->rollBack();
+            json_error(409, 'Esta compra manual ya tiene un asiento de reverso registrado.');
+        }
+
+        $walletId = (int)$purchase['wallet_id'];
+        $wSt = $pdo->prepare('SELECT id, account_code, current_balance, version, status FROM wallet_accounts WHERE id = ? LIMIT 1 FOR UPDATE');
+        $wSt->execute([$walletId]);
+        $wallet = $wSt->fetch();
+        if (!$wallet || $wallet['status'] !== 'ACTIVE') {
+            $pdo->rollBack();
+            json_error(409, 'La billetera del cliente no está activa.');
+        }
+
+        $pointsToReverse = (int)$purchase['points_awarded'];
+        $balanceBefore = (int)$wallet['current_balance'];
+        $balanceAfter = $balanceBefore;
+        $reversalLedgerId = null;
+
+        if ($pointsToReverse > 0) {
+            if ($balanceBefore < $pointsToReverse) {
+                $pdo->rollBack();
+                json_error(409, 'No se puede reversar el punto porque el cliente ya lo canjeó y el saldo no puede quedar negativo.');
+            }
+            $balanceAfter = $balanceBefore - $pointsToReverse;
+
+            $insL = $pdo->prepare(
+                'INSERT INTO ledger_entries (wallet_id, direction, entry_type, amount, balance_before, balance_after, idempotency_key, reference_type, reference_id, description, actor_user_id, related_entry_id, metadata)
+                 VALUES (?, "DEBIT", "ADJUSTMENT_DEBIT", ?, ?, ?, ?, "PURCHASE_REVERSAL", ?, ?, ?, ?, ?)'
+            );
+            $insL->execute([
+                $walletId,
+                $pointsToReverse,
+                $balanceBefore,
+                $balanceAfter,
+                $reverseKey,
+                (string)$purchaseId,
+                mb_substr("Anulación compra manual #{$purchaseId}: {$reason}", 0, 255),
+                $actor['id'],
+                $purchase['ledger_entry_id'] !== null ? (int)$purchase['ledger_entry_id'] : null,
+                json_encode([
+                    'purchaseId' => $purchaseId,
+                    'reason' => $reason,
+                    'originalAmountCents' => (int)$purchase['amount_cents'],
+                ], JSON_UNESCAPED_UNICODE),
+            ]);
+            $reversalLedgerId = (int)$pdo->lastInsertId();
+
+            $pdo->prepare('UPDATE wallet_accounts SET current_balance = ?, version = version + 1 WHERE id = ? AND version = ?')
+                ->execute([$balanceAfter, $walletId, (int)$wallet['version']]);
+        }
+
+        $voidNote = mb_substr('[ANULADA] ' . $reason, 0, 160);
+        $pdo->prepare('UPDATE purchases SET note = ?, points_awarded = 0 WHERE id = ?')
+            ->execute([$voidNote, $purchaseId]);
+
+        $pdo->prepare('UPDATE journal_entries SET status = "VOIDED" WHERE reference = ? AND status = "POSTED"')
+            ->execute(['CAJA-' . $purchaseId]);
+
+        $pdo->commit();
+
+        gw_sync_wallet_pass($pdo, $walletId, false);
+
+        write_audit_log(
+            $actor['id'],
+            'MANUAL_PURCHASE_REVERSED',
+            'PURCHASE',
+            (string)$purchaseId,
+            [
+                'walletId' => $walletId,
+                'accountCode' => $wallet['account_code'],
+                'pointsReversed' => $pointsToReverse,
+                'balanceBefore' => $balanceBefore,
+                'balanceAfter' => $balanceAfter,
+                'reversalLedgerId' => $reversalLedgerId,
+                'reason' => $reason,
+            ],
+            'SECURITY',
+            mb_substr("Anuló compra manual #{$purchaseId} (-{$pointsToReverse} pt) · Motivo: {$reason}", 0, 255),
+            (int)$purchase['branch_id']
+        );
+
+        json_response(200, [
+            'ok' => true,
+            'pointsReversed' => $pointsToReverse,
+            'balanceAfter' => $balanceAfter,
+        ]);
+    } catch (Throwable) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        json_error(500, 'No se pudo anular la compra manual.');
+    }
 }
 
 if ($method === 'POST' && $action === 'import_xml') {

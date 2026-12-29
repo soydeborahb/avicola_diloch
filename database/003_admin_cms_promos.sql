@@ -43,5 +43,5 @@ INSERT IGNORE INTO `site_settings` (`setting_key`, `setting_value`) VALUES
   ('support_email', 'soporte@avicoladiloch.com');
 
 UPDATE `roles`
-SET `permissions` = '["resumen.ver","caja.operar","clientes.ver","clientes.editar","premios.entregar","premios.configurar","sitio.gestionar","contabilidad.ver","contabilidad.registrar","auditoria.ver","roles.gestionar","usuarios.gestionar","reconciliar.ejecutar"]'
+SET `permissions` = '["resumen.ver","caja.operar","clientes.ver","clientes.editar","compras.anular","premios.entregar","premios.configurar","sitio.gestionar","contabilidad.ver","contabilidad.registrar","auditoria.ver","roles.gestionar","usuarios.gestionar","reconciliar.ejecutar"]'
 WHERE `code` = 'ADMIN';

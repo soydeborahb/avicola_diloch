@@ -1,0 +1,26 @@
+{
+  "name": "Avícola Diloch — Tarjeta de Fidelización",
+  "short_name": "Avícola Diloch",
+  "description": "Pollo fresco en Guayaquil y tu Tarjeta Diloch digital: suma sellos en cada compra de $10 o más y canjea premios gratis.",
+  "lang": "es-EC",
+  "start_url": "/#inicio",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#C8102E",
+  "background_color": "#FFF8E7",
+  "icons": [
+    {
+      "src": "images/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "images/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

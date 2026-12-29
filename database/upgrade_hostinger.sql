@@ -280,7 +280,7 @@ SET `code` = 'VERGELES',
 WHERE `id` = 3;
 
 INSERT IGNORE INTO `roles` (`code`, `name`, `description`, `permissions`, `is_system`) VALUES
-  ('ADMIN', 'Administrador', 'Control total del sistema, roles, contabilidad, caja y auditoría', '["resumen.ver","caja.operar","clientes.ver","clientes.editar","premios.entregar","premios.configurar","sitio.gestionar","contabilidad.ver","contabilidad.registrar","auditoria.ver","roles.gestionar","usuarios.gestionar","reconciliar.ejecutar"]', 1),
+  ('ADMIN', 'Administrador', 'Control total del sistema, roles, contabilidad, caja y auditoría', '["resumen.ver","caja.operar","clientes.ver","clientes.editar","compras.anular","premios.entregar","premios.configurar","sitio.gestionar","contabilidad.ver","contabilidad.registrar","auditoria.ver","roles.gestionar","usuarios.gestionar","reconciliar.ejecutar"]', 1),
   ('OPERATOR', 'Cajero / Operador', 'Registra ventas en caja, consulta clientes y entrega premios', '["resumen.ver","caja.operar","clientes.ver","premios.entregar"]', 1),
   ('AUDITOR', 'Auditor', 'Acceso de solo lectura a auditoría forense, IPs, conciliación y reportes', '["resumen.ver","clientes.ver","contabilidad.ver","auditoria.ver"]', 1),
   ('CONTADOR', 'Contador', 'Gestiona ingresos, egresos, libro diario, balance general y cuadro de caja', '["resumen.ver","contabilidad.ver","contabilidad.registrar"]', 0),
@@ -348,5 +348,5 @@ INSERT IGNORE INTO `site_settings` (`setting_key`, `setting_value`) VALUES
   ('support_email', 'soporte@avicoladiloch.com');
 
 UPDATE `roles`
-SET `permissions` = '["resumen.ver","caja.operar","clientes.ver","clientes.editar","premios.entregar","premios.configurar","sitio.gestionar","contabilidad.ver","contabilidad.registrar","auditoria.ver","roles.gestionar","usuarios.gestionar","reconciliar.ejecutar"]'
+SET `permissions` = '["resumen.ver","caja.operar","clientes.ver","clientes.editar","compras.anular","premios.entregar","premios.configurar","sitio.gestionar","contabilidad.ver","contabilidad.registrar","auditoria.ver","roles.gestionar","usuarios.gestionar","reconciliar.ejecutar"]'
 WHERE `code` = 'ADMIN';

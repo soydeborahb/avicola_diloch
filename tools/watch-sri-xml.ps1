@@ -8,7 +8,7 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\tools\watch-sri-xml.ps1 `
     -WatchFolder "C:\FacturasSRI\XML" `
-    -WebhookUrl "https://tudominio.com/api/sri_webhook.php" `
+    -WebhookUrl "https://avicoladilochec.com/api/sri_webhook.php" `
     -ApiKey "TU_CLAVE_SECRETA_DE_CONFIG_PHP" `
     -BranchId 1
 #>
