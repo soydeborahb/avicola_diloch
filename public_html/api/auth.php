@@ -23,7 +23,7 @@ if ($method !== 'POST') {
 
 $body = read_json_body();
 
-if (in_array($action, ['register', 'verify_email', 'resend_verification', 'magic_link', 'login', 'google_login', 'complete_google_signup'], true)) {
+if (in_array($action, ['register', 'verify_email', 'poll_verification', 'resend_verification', 'magic_link', 'login', 'google_login', 'complete_google_signup'], true)) {
     ensure_email_auth_schema($pdo);
 }
 
@@ -174,15 +174,17 @@ function verify_google_access_token(string $accessToken, string $expectedClientI
     ];
 }
 
-function send_customer_verification_email(PDO $pdo, int $userId, string $email, string $fullName, string $purpose = 'VERIFY_EMAIL'): bool
+function send_customer_verification_email(PDO $pdo, int $userId, string $email, string $fullName, string $purpose = 'VERIFY_EMAIL', ?string &$pollToken = null): bool
 {
     $ttl = $purpose === 'VERIFY_EMAIL' ? 86400 : 1800; // 24 h registro / 30 min inicio de sesión
     $raw = bin2hex(random_bytes(32));
+    $pollRaw = bin2hex(random_bytes(32));
+    $pollToken = $pollRaw;
 
-    $pdo->prepare('UPDATE email_auth_tokens SET used_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND purpose = ? AND used_at IS NULL')
+    $pdo->prepare('UPDATE email_auth_tokens SET used_at = UTC_TIMESTAMP(3), poll_claimed_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND purpose = ? AND used_at IS NULL')
         ->execute([$userId, $purpose]);
-    $pdo->prepare('INSERT INTO email_auth_tokens (user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, ?)')
-        ->execute([$userId, $purpose, hash('sha256', $raw), gmdate('Y-m-d H:i:s', time() + $ttl)]);
+    $pdo->prepare('INSERT INTO email_auth_tokens (user_id, purpose, token_hash, poll_token_hash, expires_at) VALUES (?, ?, ?, ?, ?)')
+        ->execute([$userId, $purpose, hash('sha256', $raw), hash('sha256', $pollRaw), gmdate('Y-m-d H:i:s', time() + $ttl)]);
 
     $firstName = explode(' ', trim($fullName))[0] ?: 'cliente';
     $safeFirst = htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8');
@@ -274,7 +276,8 @@ if ($action === 'google_login') {
         }
 
         $purpose = empty($user['email_verified_at']) ? 'VERIFY_EMAIL' : 'MAGIC_LOGIN';
-        $mailSent = send_customer_verification_email($pdo, $userId, $email, $newName, $purpose);
+        $pollToken = null;
+        $mailSent = send_customer_verification_email($pdo, $userId, $email, $newName, $purpose, $pollToken);
         write_audit_log(
             $userId,
             'GOOGLE_VERIFICATION_SENT',
@@ -289,6 +292,7 @@ if ($action === 'google_login') {
             'needsTaxId' => false,
             'needsVerification' => true,
             'email' => $email,
+            'pollToken' => $pollToken,
             'mailSent' => $mailSent,
             'message' => 'Te enviamos un correo con el botón «Verificar cuenta». Ábrelo para acceder a tu Tarjeta Diloch (revisa también Spam).',
         ]);
@@ -343,7 +347,8 @@ if ($action === 'complete_google_signup') {
         $pdo->prepare('UPDATE users SET tax_id = ? WHERE id = ? AND role = "CUSTOMER"')
             ->execute([$taxId, $userId]);
 
-        $mailSent = send_customer_verification_email($pdo, $userId, $email, $fullName, 'VERIFY_EMAIL');
+        $pollToken = null;
+        $mailSent = send_customer_verification_email($pdo, $userId, $email, $fullName, 'VERIFY_EMAIL', $pollToken);
         write_audit_log(
             $userId,
             'GOOGLE_TAXID_COMPLETED',
@@ -357,6 +362,7 @@ if ($action === 'complete_google_signup') {
         json_response(200, [
             'needsVerification' => true,
             'email' => $email,
+            'pollToken' => $pollToken,
             'mailSent' => $mailSent,
             'message' => 'Te enviamos un correo con el botón «Verificar cuenta». Ábrelo para activar y acceder a tu Tarjeta Diloch.',
         ]);
@@ -399,7 +405,8 @@ if ($action === 'complete_google_signup') {
         $pdo->commit();
 
         attach_referral_if_valid($pdo, $userId, (string)($body['refCode'] ?? ''));
-        $mailSent = send_customer_verification_email($pdo, $userId, $email, $fullName, 'VERIFY_EMAIL');
+        $pollToken = null;
+        $mailSent = send_customer_verification_email($pdo, $userId, $email, $fullName, 'VERIFY_EMAIL', $pollToken);
         write_audit_log(
             $userId,
             'USER_REGISTERED_GOOGLE',
@@ -413,6 +420,7 @@ if ($action === 'complete_google_signup') {
         json_response(201, [
             'needsVerification' => true,
             'email' => $email,
+            'pollToken' => $pollToken,
             'mailSent' => $mailSent,
             'message' => '¡Cuenta creada! Revisa tu correo y pulsa el botón «Verificar cuenta» para acceder a tu Tarjeta Diloch.',
         ]);
@@ -488,7 +496,8 @@ if ($action === 'register') {
         $pdo->commit();
 
         attach_referral_if_valid($pdo, $userId, (string)($body['refCode'] ?? ''));
-        $mailSent = send_customer_verification_email($pdo, $userId, $email, $fullName, 'VERIFY_EMAIL');
+        $pollToken = null;
+        $mailSent = send_customer_verification_email($pdo, $userId, $email, $fullName, 'VERIFY_EMAIL', $pollToken);
 
         write_audit_log(
             $userId,
@@ -509,6 +518,7 @@ if ($action === 'register') {
         json_response(201, [
             'needsVerification' => true,
             'email' => $email,
+            'pollToken' => $pollToken,
             'mailSent' => $mailSent,
             'message' => '¡Cuenta creada! Revisa tu correo y pulsa el botón «Verificar cuenta» para acceder a tu Tarjeta Diloch.',
         ]);
@@ -595,6 +605,73 @@ if ($action === 'verify_email') {
     }
 }
 
+if ($action === 'poll_verification') {
+    $pollToken = trim((string)($body['pollToken'] ?? ''));
+    if (!preg_match('/^[a-f0-9]{64}$/i', $pollToken)) {
+        json_response(200, ['verified' => false]);
+    }
+
+    $pollHash = hash('sha256', strtolower($pollToken));
+    $pdo->beginTransaction();
+    try {
+        $st = $pdo->prepare(
+            'SELECT t.id, t.user_id, u.email, u.full_name, u.phone, u.tax_id, u.role, u.branch_id, u.is_active, u.has_password
+             FROM email_auth_tokens t
+             INNER JOIN users u ON u.id = t.user_id
+             WHERE t.poll_token_hash = ?
+               AND t.used_at IS NOT NULL
+               AND t.poll_claimed_at IS NULL
+               AND t.used_at > DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 15 MINUTE)
+             LIMIT 1 FOR UPDATE'
+        );
+        $st->execute([$pollHash]);
+        $row = $st->fetch();
+        if (!$row || !(int)$row['is_active']) {
+            $pdo->rollBack();
+            json_response(200, ['verified' => false]);
+        }
+
+        $pdo->prepare('UPDATE email_auth_tokens SET poll_claimed_at = UTC_TIMESTAMP(3) WHERE id = ?')
+            ->execute([(int)$row['id']]);
+        $pdo->commit();
+
+        $userId = (int)$row['user_id'];
+        $role = (string)$row['role'];
+        create_session_cookie($userId, $role === 'CUSTOMER');
+
+        write_audit_log(
+            $userId,
+            'CROSS_BROWSER_SESSION_CLAIMED',
+            'USER',
+            (string)$userId,
+            null,
+            'AUTH',
+            "Sesión sincronizada automáticamente en navegador original ({$row['email']})"
+        );
+
+        json_response(200, [
+            'verified' => true,
+            'user' => [
+                'id' => $userId,
+                'email' => (string)$row['email'],
+                'fullName' => (string)$row['full_name'],
+                'phone' => $row['phone'] !== null ? (string)$row['phone'] : '',
+                'taxId' => $row['tax_id'] !== null ? (string)$row['tax_id'] : '',
+                'role' => $role,
+                'branchId' => $row['branch_id'] !== null ? (int)$row['branch_id'] : null,
+                'hasPassword' => (bool)$row['has_password'],
+                'emailVerified' => true,
+                'permissions' => resolve_role_permissions($role),
+            ],
+        ]);
+    } catch (Throwable) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        json_response(200, ['verified' => false]);
+    }
+}
+
 if ($action === 'resend_verification' || $action === 'magic_link') {
     $email = strtolower(trim((string)($body['email'] ?? '')));
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -609,11 +686,12 @@ if ($action === 'resend_verification' || $action === 'magic_link') {
         json_error(503, 'Falta aplicar database/004_email_verification_fast_signup.sql en phpMyAdmin.');
     }
 
+    $pollToken = null;
     if ($user && (int)$user['is_active'] && (string)$user['role'] === 'CUSTOMER') {
         $userId = (int)$user['id'];
         $isVerified = !empty($user['email_verified_at']);
         $purpose = $isVerified ? 'MAGIC_LOGIN' : 'VERIFY_EMAIL';
-        $sent = send_customer_verification_email($pdo, $userId, $email, (string)$user['full_name'], $purpose);
+        $sent = send_customer_verification_email($pdo, $userId, $email, (string)$user['full_name'], $purpose, $pollToken);
 
         write_audit_log(
             $userId,
@@ -627,6 +705,7 @@ if ($action === 'resend_verification' || $action === 'magic_link') {
     }
 
     json_response(200, [
+        'pollToken' => $pollToken,
         'message' => 'Te enviamos un nuevo correo con el botón «Verificar cuenta» (revisa también Spam / Correo no deseado).',
     ]);
 }
@@ -680,7 +759,8 @@ if ($action === 'login') {
 
     if ($role === 'CUSTOMER') {
         $purpose = empty($user['email_verified_at']) ? 'VERIFY_EMAIL' : 'MAGIC_LOGIN';
-        $mailSent = send_customer_verification_email($pdo, (int)$user['id'], $email, (string)$user['full_name'], $purpose);
+        $pollToken = null;
+        $mailSent = send_customer_verification_email($pdo, (int)$user['id'], $email, (string)$user['full_name'], $purpose, $pollToken);
         write_audit_log(
             (int)$user['id'],
             'LOGIN_VERIFICATION_SENT',
@@ -693,6 +773,7 @@ if ($action === 'login') {
         json_response(200, [
             'needsVerification' => true,
             'email' => $email,
+            'pollToken' => $pollToken,
             'mailSent' => $mailSent,
             'message' => 'Te enviamos un correo con el botón «Verificar cuenta». Ábrelo para acceder a tu Tarjeta Diloch (revisa también Spam).',
         ]);

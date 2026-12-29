@@ -1538,10 +1538,61 @@
 
   var googleTokenClient = null;
 
-  function showCheckEmailScreen(email) {
+  var verifyPollTimer = null;
+  var verifyPollBusy = false;
+
+  function stopVerificationPolling() {
+    if (verifyPollTimer) {
+      clearInterval(verifyPollTimer);
+      verifyPollTimer = null;
+    }
+  }
+
+  function pollVerificationOnce() {
+    if (verifyPollBusy || state.user) return;
+    var tok = state.verifyPollToken || "";
+    if (!tok) {
+      try { tok = sessionStorage.getItem("diloch_verify_poll") || ""; } catch (e) {}
+    }
+    if (!tok) return;
+    verifyPollBusy = true;
+    api("api/auth.php?action=poll_verification", {
+      method: "POST",
+      body: JSON.stringify({ pollToken: tok })
+    }).then(function (d) {
+      if (d && d.verified && d.user) {
+        stopVerificationPolling();
+        state.verifyPollToken = "";
+        try {
+          sessionStorage.removeItem("diloch_verify_poll");
+          sessionStorage.removeItem("diloch_verify_email");
+        } catch (e) {}
+        state.user = d.user;
+        toast("¡Cuenta verificada! Abriendo tu Tarjeta Diloch...");
+        location.hash = d.user.role === "CUSTOMER" ? "tarjeta" : "admin";
+      }
+    }).catch(function () {
+    }).finally(function () {
+      verifyPollBusy = false;
+    });
+  }
+
+  function startVerificationPolling() {
+    stopVerificationPolling();
+    pollVerificationOnce();
+    verifyPollTimer = setInterval(pollVerificationOnce, 2500);
+  }
+
+  function showCheckEmailScreen(email, pollToken) {
     state.lastVerifyEmail = String(email || "").trim();
+    if (pollToken) {
+      state.verifyPollToken = String(pollToken);
+      try { sessionStorage.setItem("diloch_verify_poll", state.verifyPollToken); } catch (e) {}
+    }
+    try { sessionStorage.setItem("diloch_verify_email", state.lastVerifyEmail); } catch (e) {}
     if ($("#checkEmailAddr")) $("#checkEmailAddr").textContent = state.lastVerifyEmail || "tu correo";
     location.hash = "revisa-correo";
+    startVerificationPolling();
   }
 
   function submitGoogleAuthPayload(payload) {
@@ -1561,7 +1612,7 @@
         if ($("#gTaxErr")) $("#gTaxErr").classList.remove("on");
         location.hash = "completar-cedula";
       } else if (d.needsVerification) {
-        showCheckEmailScreen(d.email, d.message);
+        showCheckEmailScreen(d.email, d.pollToken);
       } else if (d.user) {
         state.user = d.user;
         toast("¡Bienvenido de vuelta!");
@@ -2795,6 +2846,17 @@
         });
       }
     }
+    if (h === "revisa-correo") {
+      if (!state.lastVerifyEmail) {
+        try { state.lastVerifyEmail = sessionStorage.getItem("diloch_verify_email") || ""; } catch (e) {}
+      }
+      if ($("#checkEmailAddr") && state.lastVerifyEmail) {
+        $("#checkEmailAddr").textContent = state.lastVerifyEmail;
+      }
+      startVerificationPolling();
+    } else {
+      stopVerificationPolling();
+    }
     if (h !== "caja" && qrScanState.active) stopQrScanner();
     updateWhatsAppFloatVisibility(isA);
     if (wantsPromosScroll) {
@@ -2966,6 +3028,11 @@
       api("api/auth.php?action=resend_verification", {
         method: "POST", body: JSON.stringify({ email: rvEmail })
       }).then(function (d) {
+        if (d && d.pollToken) {
+          state.verifyPollToken = String(d.pollToken);
+          try { sessionStorage.setItem("diloch_verify_poll", state.verifyPollToken); } catch (e) {}
+          startVerificationPolling();
+        }
         toast("Correo de verificación reenviado");
       }).catch(function (err) { toast(err.message); })
         .finally(function () { state.busy = false; });
@@ -3551,7 +3618,7 @@
       }).then(function (d) {
         if (d.needsVerification) {
           e.target.reset();
-          showCheckEmailScreen(d.email, d.message);
+          showCheckEmailScreen(d.email, d.pollToken);
           return;
         }
         state.user = d.user;
@@ -3597,7 +3664,7 @@
         if (d.needsVerification) {
           state.lastRegisteredEmail = d.email || regEmail;
           e.target.reset();
-          showCheckEmailScreen(d.email || regEmail, d.message);
+          showCheckEmailScreen(d.email || regEmail, d.pollToken);
           return;
         }
         if (d.user) {
@@ -3631,7 +3698,7 @@
         state.pendingGoogle = null;
         e.target.reset();
         if (d.needsVerification) {
-          showCheckEmailScreen(d.email, d.message);
+          showCheckEmailScreen(d.email, d.pollToken);
           return;
         }
         state.user = d.user;
@@ -4028,6 +4095,12 @@
   syncThemePickerUI();
   $("#demoDots").innerHTML = dots(6, 10);
   window.addEventListener("hashchange", route);
+  window.addEventListener("focus", function () {
+    if ((location.hash || "").indexOf("#revisa-correo") === 0) pollVerificationOnce();
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && (location.hash || "").indexOf("#revisa-correo") === 0) pollVerificationOnce();
+  });
 
   loadPublicConfig().then(function () {
     return api("api/auth.php?action=me")

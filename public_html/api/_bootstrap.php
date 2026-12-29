@@ -376,16 +376,29 @@ function ensure_email_auth_schema(PDO $pdo): bool
                   `user_id` BIGINT UNSIGNED NOT NULL,
                   `purpose` ENUM('VERIFY_EMAIL', 'MAGIC_LOGIN') NOT NULL DEFAULT 'VERIFY_EMAIL',
                   `token_hash` VARCHAR(64) NOT NULL,
+                  `poll_token_hash` VARCHAR(64) NULL,
                   `expires_at` DATETIME(3) NOT NULL,
                   `used_at` DATETIME(3) NULL,
+                  `poll_claimed_at` DATETIME(3) NULL,
                   `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
                   PRIMARY KEY (`id`),
                   UNIQUE KEY `uq_email_auth_token_hash` (`token_hash`),
+                  KEY `idx_email_auth_poll_hash` (`poll_token_hash`),
                   KEY `idx_email_auth_user_purpose` (`user_id`, `purpose`, `expires_at`),
                   CONSTRAINT `fk_email_auth_user_id`
                     FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
             );
+        } else {
+            $hasPoll = (bool)$pdo->query("SHOW COLUMNS FROM `email_auth_tokens` LIKE 'poll_token_hash'")->fetch();
+            if (!$hasPoll) {
+                $pdo->exec('ALTER TABLE `email_auth_tokens` ADD COLUMN `poll_token_hash` VARCHAR(64) NULL AFTER `token_hash`');
+                $pdo->exec('ALTER TABLE `email_auth_tokens` ADD KEY `idx_email_auth_poll_hash` (`poll_token_hash`)');
+            }
+            $hasClaimed = (bool)$pdo->query("SHOW COLUMNS FROM `email_auth_tokens` LIKE 'poll_claimed_at'")->fetch();
+            if (!$hasClaimed) {
+                $pdo->exec('ALTER TABLE `email_auth_tokens` ADD COLUMN `poll_claimed_at` DATETIME(3) NULL AFTER `used_at`');
+            }
         }
         $ready = true;
     } catch (Throwable) {
