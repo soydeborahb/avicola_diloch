@@ -1867,9 +1867,12 @@
     var modal = $("#legalModal");
     if (!modal) return;
     var active = (tab === "terminos" || tab === "aviso") ? tab : "privacidad";
-    $$("#legalTabs button[data-legal-tab]").forEach(function (b) {
-      b.classList.toggle("on", b.dataset.legalTab === active);
-    });
+    var titles = {
+      privacidad: "Políticas de Privacidad",
+      terminos: "Términos y Condiciones",
+      aviso: "Aviso Legal y Responsabilidad"
+    };
+    if ($("#legalTitle")) $("#legalTitle").textContent = titles[active] || "Políticas de Privacidad";
     if ($("#legal-privacidad")) $("#legal-privacidad").hidden = active !== "privacidad";
     if ($("#legal-terminos")) $("#legal-terminos").hidden = active !== "terminos";
     if ($("#legal-aviso")) $("#legal-aviso").hidden = active !== "aviso";
