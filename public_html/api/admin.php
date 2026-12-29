@@ -1339,7 +1339,7 @@ if ($method === 'PUT' && $action === 'site_settings') {
     } elseif (strlen($whatsappNumber) === 9 && str_starts_with($whatsappNumber, '9')) {
         $whatsappNumber = '593' . $whatsappNumber;
     }
-    $whatsappMessage = mb_substr(trim((string)($body['whatsapp_message'] ?? 'Hola Avícola Diloch, quiero hacer un pedido.')), 0, 240);
+    $whatsappMessage = mb_substr(trim((string)($body['whatsapp_message'] ?? 'Holaa, quiero comprar en la sucursal...')), 0, 240);
     $supportEmail = strtolower(trim((string)($body['support_email'] ?? '')));
 
     if ($whatsappNumber !== '' && (strlen($whatsappNumber) < 8 || strlen($whatsappNumber) > 15)) {
@@ -1353,7 +1353,7 @@ if ($method === 'PUT' && $action === 'site_settings') {
         'promo_banner_enabled' => $bannerEnabled,
         'promo_banner_text' => $bannerText,
         'whatsapp_number' => $whatsappNumber,
-        'whatsapp_message' => $whatsappMessage !== '' ? $whatsappMessage : 'Hola Avícola Diloch, quiero hacer un pedido.',
+        'whatsapp_message' => $whatsappMessage !== '' ? $whatsappMessage : 'Holaa, quiero comprar en la sucursal...',
         'support_email' => $supportEmail !== '' ? $supportEmail : 'soporte@avicoladiloch.com',
     ];
 

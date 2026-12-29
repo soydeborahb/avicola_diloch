@@ -43,7 +43,7 @@
     promo_banner_enabled: "0",
     promo_banner_text: "",
     whatsapp_number: "593963914531",
-    whatsapp_message: "Holaa😊, quiero comprar en la sucursal...",
+    whatsapp_message: "Holaa, quiero comprar en la sucursal...",
     support_email: "soporte@avicoladiloch.com"
   };
 
@@ -1340,7 +1340,7 @@
     } else if (num.length === 9 && num.charAt(0) === "9") {
       num = "593" + num;
     }
-    var msg = customText || (state.siteSettings && state.siteSettings.whatsapp_message) || "Holaa😊, quiero comprar en la sucursal...";
+    var msg = customText || (state.siteSettings && state.siteSettings.whatsapp_message) || "Holaa, quiero comprar en la sucursal...";
     return "https://wa.me/" + num + "?text=" + encodeURIComponent(msg);
   }
 
@@ -1388,7 +1388,7 @@
           : "";
         var priceText = Number(p.price_cents || 0) > 0 ? money(p.price_cents) : "";
         var oldText = Number(p.original_price_cents || 0) > 0 ? money(p.original_price_cents) : "";
-        var promoWa = waUrl("Holaa😊, quiero pedir la promoción " + p.title + (priceText ? " (" + priceText + ")" : "") + " en la sucursal...");
+        var promoWa = waUrl("Holaa, quiero pedir la promoción " + p.title + (priceText ? " (" + priceText + ")" : "") + " en la sucursal...");
         var waAction = promoWa
           ? '<a class="btn sm wa-btn" href="' + esc(promoWa) + '" target="_blank" rel="noopener noreferrer">📲 Pedir por WhatsApp</a>'
           : "";
@@ -2118,7 +2118,7 @@
       if ($("#setBannerOn")) $("#setBannerOn").checked = String(s.promo_banner_enabled) === "1";
       if ($("#setBannerText")) $("#setBannerText").value = s.promo_banner_text || "";
       if ($("#setWaNumber")) $("#setWaNumber").value = s.whatsapp_number || "";
-      if ($("#setWaMsg")) $("#setWaMsg").value = s.whatsapp_message || "Hola Avícola Diloch, quiero hacer un pedido.";
+      if ($("#setWaMsg")) $("#setWaMsg").value = s.whatsapp_message || "Holaa, quiero comprar en la sucursal...";
       if ($("#setSupportEmail")) $("#setSupportEmail").value = s.support_email || "soporte@avicoladiloch.com";
 
       // 2) Promociones guardadas
@@ -2385,11 +2385,55 @@
     }
   }
 
+  function closeMobileNavs() {
+    ["panel", "admin"].forEach(function (kind) {
+      var side = $("#" + kind + "Side");
+      var back = $('[data-mob-close="' + kind + '"].mob-backdrop');
+      var btn = $('[data-mob-toggle="' + kind + '"]');
+      if (side) side.classList.remove("open");
+      if (back) back.hidden = true;
+      if (btn) btn.setAttribute("aria-expanded", "false");
+    });
+  }
+
+  function toggleMobileNav(kind) {
+    var side = $("#" + kind + "Side");
+    var back = $('[data-mob-close="' + kind + '"].mob-backdrop');
+    var btn = $('[data-mob-toggle="' + kind + '"]');
+    if (!side) return;
+    var open = !side.classList.contains("open");
+    closeMobileNavs();
+    if (open) {
+      side.classList.add("open");
+      if (back) back.hidden = false;
+      if (btn) btn.setAttribute("aria-expanded", "true");
+    }
+  }
+
+  function scrollToPromosSoon() {
+    var tries = 0;
+    function attempt() {
+      var el = $("#promosHome");
+      if (el && !el.hidden) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      if (tries < 15) {
+        tries++;
+        setTimeout(attempt, 180);
+      }
+    }
+    setTimeout(attempt, 80);
+  }
+
   /* ---------- ROUTER ---------- */
   function route() {
+    closeMobileNavs();
     capturePendingCliente();
     syncPublicNavs();
-    var h = (location.hash || "#inicio").slice(1).split("?")[0];
+    var rawHash = (location.hash || "#inicio").slice(1).split("?")[0];
+    var wantsPromosScroll = rawHash === "promociones" || rawHash === "promos" || rawHash === "promosHome";
+    var h = wantsPromosScroll ? "inicio" : rawHash;
     if (h === "salir") {
       api("api/auth.php?action=logout", { method: "POST", body: "{}" }).finally(function () {
         state.user = null;
@@ -2422,7 +2466,7 @@
     if (isP) {
       try { sessionStorage.removeItem("diloch_pending_cliente"); } catch (ex) {}
       $$("#v-panel .pane").forEach(function (p) { p.classList.toggle("on", p.id === "p-" + h); });
-      $$("#v-panel .side a[data-p]").forEach(function (a) { a.classList.toggle("on", a.dataset.p === h); });
+      $$("#v-panel .side a[data-p], #v-panel .mob-tabs a[data-p]").forEach(function (a) { a.classList.toggle("on", a.dataset.p === h); });
       fillCustomerPanel();
     } else if (isA) {
       $$("#v-admin .pane").forEach(function (p) { p.classList.toggle("on", p.id === "a-" + h); });
@@ -2497,13 +2541,28 @@
     }
     if (h !== "caja" && qrScanState.active) stopQrScanner();
     updateWhatsAppFloatVisibility(isA);
-    window.scrollTo(0, 0);
+    if (wantsPromosScroll) {
+      scrollToPromosSoon();
+    } else {
+      window.scrollTo(0, 0);
+    }
   }
 
   /* ---------- EVENTOS & TRACKER DE CLICS ---------- */
   document.addEventListener("click", function (e) {
-    var navLink = e.target.closest("#v-admin .side a[data-a], #v-panel .side a[data-p]");
+    var mobToggle = e.target.closest("[data-mob-toggle]");
+    if (mobToggle) {
+      toggleMobileNav(mobToggle.dataset.mobToggle);
+      return;
+    }
+    var mobClose = e.target.closest("[data-mob-close]");
+    if (mobClose) {
+      closeMobileNavs();
+      return;
+    }
+    var navLink = e.target.closest("#v-admin .side a[data-a], #v-panel .side a[data-p], #v-panel .mob-tabs a[data-p]");
     if (navLink) {
+      closeMobileNavs();
       trackClick("tab:" + (navLink.dataset.a || navLink.dataset.p), navLink.textContent.trim());
     }
 

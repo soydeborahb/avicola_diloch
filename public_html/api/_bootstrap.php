@@ -256,7 +256,7 @@ function default_site_settings(): array
         'promo_banner_enabled' => '0',
         'promo_banner_text' => '',
         'whatsapp_number' => '593963914531',
-        'whatsapp_message' => 'Holaa😊, quiero comprar en la sucursal...',
+        'whatsapp_message' => 'Holaa, quiero comprar en la sucursal...',
         'support_email' => 'soporte@avicoladiloch.com',
     ];
 }
@@ -276,7 +276,7 @@ function load_site_settings(PDO $pdo): array
             if ($k === 'whatsapp_number' && trim($v) === '') {
                 continue;
             }
-            if ($k === 'whatsapp_message' && (trim($v) === '' || $v === 'Hola Avícola Diloch, quiero hacer un pedido.')) {
+            if ($k === 'whatsapp_message' && (trim($v) === '' || $v === 'Hola Avícola Diloch, quiero hacer un pedido.' || $v === 'Holaa😊, quiero comprar en la sucursal...')) {
                 continue;
             }
             $settings[$k] = $v;

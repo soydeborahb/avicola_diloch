@@ -28,9 +28,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=19">
+  <link rel="stylesheet" href="css/styles.css?v=20">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=29" defer></script>
+  <script src="js/app.js?v=30" defer></script>
 </head>
 <body>
 
@@ -449,9 +449,17 @@
 
 <!-- PANEL CLIENTE -->
 <div id="v-panel" class="view">
+  <div class="mob-bar">
+    <a class="logo" href="#inicio" title="Volver al sitio web">Avícola <span>Diloch</span></a>
+    <button type="button" class="mob-menu-btn" data-mob-toggle="panel" aria-expanded="false" aria-controls="panelSide">☰ Menú</button>
+  </div>
+  <div class="mob-backdrop" data-mob-close="panel" hidden></div>
   <div class="app">
-    <aside class="side">
-      <a class="logo" href="#inicio" title="Volver al sitio web">Avícola <span>Diloch</span></a>
+    <aside class="side" id="panelSide">
+      <div class="side-head">
+        <a class="logo" href="#inicio" title="Volver al sitio web">Avícola <span>Diloch</span></a>
+        <button type="button" class="side-close" data-mob-close="panel" aria-label="Cerrar menú">✕</button>
+      </div>
       <a href="#panel" data-p="panel">🏠 Inicio</a>
       <a href="#tarjeta" data-p="tarjeta">🍗 Mi tarjeta y QR</a>
       <a href="#mis-ubicaciones" data-p="mis-ubicaciones">📍 Ubicaciones</a>
@@ -559,13 +567,27 @@
       </section>
     </main>
   </div>
+  <nav class="mob-tabs" aria-label="Navegación principal">
+    <a href="#panel" data-p="panel"><span aria-hidden="true">🏠</span><span>Inicio</span></a>
+    <a href="#tarjeta" data-p="tarjeta"><span aria-hidden="true">🍗</span><span>Tarjeta</span></a>
+    <a href="#mis-ubicaciones" data-p="mis-ubicaciones"><span aria-hidden="true">📍</span><span>Locales</span></a>
+    <a href="#perfil" data-p="perfil"><span aria-hidden="true">✏️</span><span>Perfil</span></a>
+  </nav>
 </div>
 
 <!-- PANEL ADMIN / CAJA / CONTABILIDAD / ROLES / AUDITORÍA -->
 <div id="v-admin" class="view">
+  <div class="mob-bar">
+    <a class="logo" href="#inicio" title="Volver al sitio web">Diloch <span>Admin</span></a>
+    <button type="button" class="mob-menu-btn" data-mob-toggle="admin" aria-expanded="false" aria-controls="adminSide">☰ Menú</button>
+  </div>
+  <div class="mob-backdrop" data-mob-close="admin" hidden></div>
   <div class="app">
-    <aside class="side">
-      <a class="logo" href="#inicio" title="Volver al sitio web">Diloch <span>Admin</span></a>
+    <aside class="side" id="adminSide">
+      <div class="side-head">
+        <a class="logo" href="#inicio" title="Volver al sitio web">Diloch <span>Admin</span></a>
+        <button type="button" class="side-close" data-mob-close="admin" aria-label="Cerrar menú">✕</button>
+      </div>
       <label for="curB" style="color:#fff;margin:4px 8px 2px;font-size:.85rem">Local actual</label>
       <select id="curB" style="margin:0 0 6px"></select>
       <div class="small" id="curIpBadge" style="color:#FFE8B3;margin:0 6px 10px;line-height:1.35"></div>
@@ -803,7 +825,7 @@
             <p class="small" style="margin-top:4px">Para Ecuador escribe <code>593</code> seguido del número sin el 0 inicial (ej. <code>593987654321</code>). Si lo dejas vacío, el botón de WhatsApp se oculta.</p>
 
             <label for="setWaMsg">Mensaje predeterminado de WhatsApp</label>
-            <input id="setWaMsg" placeholder="Hola Avícola Diloch, quiero hacer un pedido." maxlength="240">
+            <input id="setWaMsg" placeholder="Holaa, quiero comprar en la sucursal..." maxlength="240">
 
             <label for="setSupportEmail">Correo de soporte al cliente</label>
             <input id="setSupportEmail" type="email" placeholder="soporte@avicoladiloch.com" maxlength="140">

@@ -201,10 +201,11 @@ function gw_hero_image_url(array $creds, int $points): string
     return $creds['appUrl'] . '/images/wallet-stamps/stamps-' . $clamped . '.png?v=3';
 }
 
-function gw_build_loyalty_class(array $creds): array
+function gw_build_loyalty_class(array $creds, bool $includeTemplateOverride = true): array
 {
     $logoUrl = $creds['appUrl'] . '/images/logo-diloch.jpg';
-    return [
+    $waHref = 'https://wa.me/593963914531?text=' . rawurlencode('Holaa, quiero comprar en la sucursal...');
+    $cls = [
         'id' => gw_class_id($creds),
         'issuerName' => 'Avícola Diloch',
         'localizedIssuerName' => [
@@ -226,16 +227,64 @@ function gw_build_loyalty_class(array $creds): array
                 'defaultValue' => ['language' => 'es', 'value' => 'Tarjeta de sellos Avícola Diloch'],
             ],
         ],
-        'hexBackgroundColor' => '#FFC72C',
+        'hexBackgroundColor' => '#C8102E',
         'accountNameLabel' => 'Cliente',
         'accountIdLabel' => 'Código',
         'countryCode' => 'EC',
         'reviewStatus' => 'UNDER_REVIEW',
+        'valueAddedModuleData' => [
+            [
+                'header' => [
+                    'defaultValue' => ['language' => 'es', 'value' => 'Ver promociones vigentes'],
+                ],
+                'body' => [
+                    'defaultValue' => ['language' => 'es', 'value' => 'Ofertas y combos de Avícola Diloch'],
+                ],
+                'image' => [
+                    'sourceUri' => ['uri' => $logoUrl],
+                    'contentDescription' => [
+                        'defaultValue' => ['language' => 'es', 'value' => 'Promociones Avícola Diloch'],
+                    ],
+                ],
+                'uri' => $creds['appUrl'] . '/#promociones',
+                'sortIndex' => 0,
+            ],
+            [
+                'header' => [
+                    'defaultValue' => ['language' => 'es', 'value' => 'Pedir por WhatsApp'],
+                ],
+                'body' => [
+                    'defaultValue' => ['language' => 'es', 'value' => 'Haz tu pedido directo en tu sucursal'],
+                ],
+                'uri' => $waHref,
+                'sortIndex' => 1,
+            ],
+            [
+                'header' => [
+                    'defaultValue' => ['language' => 'es', 'value' => 'Nuestras sucursales'],
+                ],
+                'body' => [
+                    'defaultValue' => ['language' => 'es', 'value' => 'Horarios y ubicaciones en Guayaquil'],
+                ],
+                'uri' => $creds['appUrl'] . '/#ubicaciones',
+                'sortIndex' => 2,
+            ],
+        ],
         'linksModuleData' => [
             'uris' => [
                 [
-                    'uri' => $creds['appUrl'],
-                    'description' => 'Ver mi tarjeta y promociones',
+                    'uri' => $creds['appUrl'] . '/#promociones',
+                    'description' => 'Ver promociones vigentes',
+                    'id' => 'promos',
+                ],
+                [
+                    'uri' => $waHref,
+                    'description' => 'Pedir por WhatsApp',
+                    'id' => 'whatsapp',
+                ],
+                [
+                    'uri' => $creds['appUrl'] . '/#tarjeta',
+                    'description' => 'Ver mi tarjeta digital',
                     'id' => 'website',
                 ],
                 [
@@ -246,6 +295,31 @@ function gw_build_loyalty_class(array $creds): array
             ],
         ],
     ];
+
+    if ($includeTemplateOverride) {
+        $cls['classTemplateInfo'] = [
+            'cardTemplateOverride' => [
+                'cardRowTemplateInfos' => [
+                    [
+                        'twoItems' => [
+                            'startItem' => [
+                                'firstValue' => [
+                                    'fields' => [['fieldPath' => 'object.accountName']],
+                                ],
+                            ],
+                            'endItem' => [
+                                'firstValue' => [
+                                    'fields' => [['fieldPath' => 'object.accountId']],
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    return $cls;
 }
 
 function gw_build_loyalty_object(array $creds, array $customer): array
@@ -314,9 +388,9 @@ function gw_build_loyalty_object(array $creds, array $customer): array
     return $obj;
 }
 
-function gw_build_loyalty_class_patch(array $creds): array
+function gw_build_loyalty_class_patch(array $creds, bool $includeTemplateOverride = true): array
 {
-    $full = gw_build_loyalty_class($creds);
+    $full = gw_build_loyalty_class($creds, $includeTemplateOverride);
     unset($full['id'], $full['reviewStatus'], $full['countryCode']);
     return $full;
 }
@@ -399,8 +473,12 @@ function gw_sync_wallet_pass(PDO $pdo, int $walletId, bool $createIfMissing = fa
         } elseif ($clsCheck['status'] === 200) {
             $dbg['classHttp'] = 200;
             if ($createIfMissing) {
-                $clsPatchPayload = json_encode(gw_build_loyalty_class_patch($creds), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $clsPatchPayload = json_encode(gw_build_loyalty_class_patch($creds, true), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 $clsPatch = gw_http_request('PATCH', $base . '/loyaltyClass/' . rawurlencode($classId), $authHeaders, (string)$clsPatchPayload);
+                if ($clsPatch['status'] >= 400) {
+                    $clsPatchPayload = json_encode(gw_build_loyalty_class_patch($creds, false), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                    $clsPatch = gw_http_request('PATCH', $base . '/loyaltyClass/' . rawurlencode($classId), $authHeaders, (string)$clsPatchPayload);
+                }
                 $dbg['classHttp'] = $clsPatch['status'];
             }
         } else {
