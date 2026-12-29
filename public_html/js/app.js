@@ -1344,16 +1344,9 @@
     return "https://wa.me/" + num + "?text=" + encodeURIComponent(msg);
   }
 
-  function updateWhatsAppFloatVisibility(isAdminView) {
+  function updateWhatsAppFloatVisibility() {
     var fl = $("#waFloatBtn");
-    if (!fl) return;
-    var link = waUrl();
-    if (!link || isAdminView) {
-      fl.hidden = true;
-    } else {
-      fl.href = link;
-      fl.hidden = false;
-    }
+    if (fl) fl.hidden = true;
   }
 
   function renderSitePublicContent() {
