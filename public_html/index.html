@@ -28,9 +28,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=21">
+  <link rel="stylesheet" href="css/styles.css?v=22">
+  <script>try{var _t=localStorage.getItem("diloch_theme");if(_t==="dark"||_t==="light"){document.documentElement.dataset.theme=_t;}}catch(e){}</script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=31" defer></script>
+  <script src="js/app.js?v=32" defer></script>
 </head>
 <body>
 
@@ -543,15 +544,142 @@
       </section>
 
       <section class="pane" id="p-perfil">
-        <h1>Mi perfil</h1>
-        <form class="card" data-form="profile" style="max-width:520px">
-          <label for="e1">Nombre completo</label><input id="e1" required>
-          <label for="e2">Celular <small>(opcional)</small></label><input id="e2" type="tel">
-          <label for="eBirth">Fecha de cumpleaños <small>(opcional · para sorpresas en tu mes 🎂)</small></label><input id="eBirth" type="date">
-          <label for="eTax">Cédula o RUC (vincula tus facturas SRI automáticamente)</label><input id="eTax" inputmode="numeric" maxlength="13" placeholder="Ej. 0912345678">
-          <label for="e3">Correo</label><input id="e3" type="email" required>
-          <div class="row"><button class="btn red" type="submit">Guardar cambios</button></div>
-        </form>
+        <div class="prof-grid">
+          <!-- COLUMNA IZQUIERDA: MI PERFIL + TEMA DE PANTALLA -->
+          <div class="prof-col">
+            <form class="prof-card" data-form="profile" id="profileForm">
+              <div class="prof-card-head">
+                <svg class="prof-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.6-4 5-6 8-6s6.4 2 8 6"/></svg>
+                <h2>Mi Perfil</h2>
+              </div>
+
+              <div class="prof-avatar-section">
+                <div class="prof-avatar-wrap">
+                  <div class="prof-avatar" id="profAvatarCircle">
+                    <img id="profAvatarImg" alt="Foto de perfil" src="" hidden>
+                    <span id="profAvatarInitial">D</span>
+                  </div>
+                  <button type="button" class="prof-cam-btn" data-act="pick-avatar" aria-label="Cambiar foto de perfil" title="Cambiar foto de perfil">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                  </button>
+                  <input type="file" id="avatarFile" accept="image/jpeg,image/png,image/webp" hidden>
+                </div>
+                <button type="button" class="prof-remove-photo" id="avatarRemoveBtn" data-act="remove-avatar" hidden>Quitar foto</button>
+              </div>
+
+              <div class="prof-field">
+                <label for="e1">Nombre de Usuario</label>
+                <div class="prof-input-wrap">
+                  <input id="e1" required autocomplete="name" placeholder="Tu nombre completo">
+                  <button type="button" class="prof-field-ic" data-act="focus-prof-name" aria-label="Editar nombre" title="Editar nombre">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="prof-field">
+                <label for="e3">Correo Electrónico</label>
+                <div class="prof-input-wrap is-locked">
+                  <input id="e3" type="email" readonly tabindex="-1">
+                  <span class="prof-field-ic" aria-hidden="true" title="Correo verificado">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                  </span>
+                </div>
+              </div>
+
+              <div class="prof-save-row" id="profSaveRow" hidden>
+                <button class="btn red sm" type="submit">Guardar cambios</button>
+              </div>
+
+              <div class="prof-badge-wrap">
+                <span class="prof-role-badge">
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 18h18v2H3v-2zm0-2L5 7l4.5 4L12 5l2.5 6L19 7l2 9H3z"/></svg>
+                  CLIENTE DILOCH
+                </span>
+              </div>
+
+              <details class="prof-extra">
+                <summary>Datos adicionales (Celular, Cumpleaños y Cédula/RUC)</summary>
+                <div class="prof-extra-body">
+                  <label for="e2">Celular <small>(opcional)</small></label>
+                  <input id="e2" type="tel" placeholder="Ej. 0991234567">
+                  <label for="eBirth">Fecha de cumpleaños <small>(opcional · sorpresas en tu mes 🎂)</small></label>
+                  <input id="eBirth" type="date">
+                  <label for="eTax">Cédula o RUC <small>(vincula tus facturas SRI)</small></label>
+                  <input id="eTax" inputmode="numeric" maxlength="13" placeholder="Ej. 0912345678">
+                  <div class="row" style="margin-top:14px">
+                    <button class="btn red sm" type="submit">Guardar datos</button>
+                  </div>
+                </div>
+              </details>
+            </form>
+
+            <div class="prof-card">
+              <div class="prof-card-head">
+                <svg class="prof-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></svg>
+                <h2>Tema de Pantalla</h2>
+              </div>
+              <p class="prof-sub">Elige cómo quieres ver Avícola Diloch</p>
+              <div class="theme-picker" role="radiogroup" aria-label="Tema de pantalla">
+                <button type="button" class="theme-opt" data-theme-choice="light" role="radio" aria-checked="true">
+                  <span class="theme-check" aria-hidden="true">✓</span>
+                  <svg class="theme-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+                  <span class="theme-label">Claro</span>
+                </button>
+                <button type="button" class="theme-opt" data-theme-choice="dark" role="radio" aria-checked="false">
+                  <span class="theme-check" aria-hidden="true">✓</span>
+                  <svg class="theme-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+                  <span class="theme-label">Oscuro</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- COLUMNA DERECHA: DOCUMENTOS LEGALES Y SOPORTE -->
+          <div class="prof-col">
+            <div class="prof-card">
+              <div class="prof-card-head">
+                <svg class="prof-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 13-7.5 7.5c-.83.83-2.17.83-3 0 0 0 0 0 0 0a2.12 2.12 0 0 1 0-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/></svg>
+                <h2>Documentos Legales y Soporte</h2>
+              </div>
+              <p class="prof-sub">Consulta nuestros documentos legales o guía de soporte.</p>
+
+              <div class="legal-list">
+                <button type="button" class="legal-row" data-legal="terminos">
+                  <span class="legal-row-ic" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>
+                  </span>
+                  <span class="legal-row-txt">Términos y Condiciones</span>
+                  <span class="legal-row-chev" aria-hidden="true">›</span>
+                </button>
+
+                <button type="button" class="legal-row" data-legal="privacidad">
+                  <span class="legal-row-ic" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+                  </span>
+                  <span class="legal-row-txt">Políticas de Privacidad</span>
+                  <span class="legal-row-chev" aria-hidden="true">›</span>
+                </button>
+
+                <button type="button" class="legal-row" data-legal="aviso">
+                  <span class="legal-row-ic" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>
+                  </span>
+                  <span class="legal-row-txt">Aviso Legal y Responsabilidad</span>
+                  <span class="legal-row-chev" aria-hidden="true">›</span>
+                </button>
+
+                <a class="legal-row" href="#soporte">
+                  <span class="legal-row-ic" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><path d="m4.93 4.93 4.24 4.24m5.66 5.66 4.24 4.24m0-14.14-4.24 4.24m-5.66 5.66-4.24 4.24"/></svg>
+                  </span>
+                  <span class="legal-row-txt">Guía de Ayuda y Soporte</span>
+                  <span class="legal-row-chev" aria-hidden="true">›</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="pane" id="p-ajustes">
@@ -1261,8 +1389,9 @@
       <button type="button" class="btn sm ghost" id="legalClose" aria-label="Cerrar">✕ Cerrar</button>
     </div>
     <div class="subtabs" id="legalTabs" style="margin-top:0">
-      <button type="button" class="on" data-legal-tab="privacidad">🔒 Política de Privacidad (LOPDP)</button>
-      <button type="button" data-legal-tab="terminos">📜 Términos Tarjeta Diloch</button>
+      <button type="button" class="on" data-legal-tab="privacidad">🔒 Privacidad (LOPDP)</button>
+      <button type="button" data-legal-tab="terminos">📜 Términos</button>
+      <button type="button" data-legal-tab="aviso">⚖️ Aviso Legal</button>
     </div>
     <div class="legal-body" id="legal-privacidad">
       <h3>Política de Privacidad y Protección de Datos (LOPDP Ecuador)</h3>
@@ -1279,6 +1408,14 @@
       <p><b>3. Uso personal:</b> Los sellos y premios no equivalen a dinero en efectivo, no admiten recargas externas ni transferencias entre cuentas de clientes.</p>
       <p><b>4. Pedidos y promociones:</b> Este sitio web muestra promociones vigentes para pedidos presenciales en local o por WhatsApp; no procesa cobros ni pagos con tarjeta en línea.</p>
       <p><b>5. Modificaciones:</b> Avícola Diloch podrá actualizar premios vigentes, horarios o promociones informándolo en la plataforma.</p>
+    </div>
+    <div class="legal-body" id="legal-aviso" hidden>
+      <h3>Aviso Legal y Responsabilidad</h3>
+      <p><b>Titular de la plataforma:</b> Avícola Diloch (Guayaquil, Ecuador).</p>
+      <p><b>Uso de la plataforma:</b> El acceso a tu cuenta, tarjeta digital y código QR es personal e intransferible. Te recomendamos mantener tu contraseña segura y cerrar sesión en dispositivos compartidos.</p>
+      <p><b>Disponibilidad y precios:</b> Las promociones y horarios publicados corresponden a nuestras sucursales en Guayaquil y pueden variar según disponibilidad diaria de producto fresco en cada local.</p>
+      <p><b>Propiedad intelectual:</b> El nombre comercial, logotipo, diseño y material gráfico de Avícola Diloch pertenecen a sus respectivos titulares y no pueden reproducirse con fines comerciales sin autorización.</p>
+      <p><b>Contacto oficial:</b> Para cualquier consulta legal o de soporte puedes comunicarte mediante nuestra sección <b>Soporte y Pedidos</b> o por WhatsApp oficial.</p>
     </div>
   </div>
 </div>

@@ -63,6 +63,7 @@ jobs:
             api/google-wallet-key.json
             api/*.json
             uploads/promos/**
+            uploads/avatars/**
             **/.env*
             **/.DS_Store
             **/Thumbs.db

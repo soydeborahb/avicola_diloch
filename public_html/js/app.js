@@ -1696,10 +1696,14 @@
         : tr(["Aún no has retirado premios", "", ""]);
 
       $("#e1").value = u.fullName || "";
+      $("#e1").dataset.orig = u.fullName || "";
       $("#e2").value = u.phone || "";
       if ($("#eBirth")) $("#eBirth").value = u.birthDate || "";
       if ($("#eTax")) $("#eTax").value = u.taxId || "";
       $("#e3").value = u.email || "";
+      if ($("#profSaveRow")) $("#profSaveRow").hidden = true;
+      renderProfileAvatar(u);
+      syncThemePickerUI();
       $("#n1").checked = !!u.notifyPoints;
       $("#n2").checked = !!u.notifyPromos;
       var hasPwd = u.hasPassword !== false;
@@ -1762,15 +1766,64 @@
       });
   }
 
+  function getEffectiveTheme() {
+    var saved = "";
+    try { saved = localStorage.getItem("diloch_theme") || ""; } catch (e) {}
+    if (saved === "dark" || saved === "light") return saved;
+    if (document.documentElement.dataset.theme === "dark") return "dark";
+    if (document.documentElement.dataset.theme === "light") return "light";
+    return (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+  }
+
+  function syncThemePickerUI() {
+    var cur = getEffectiveTheme();
+    $$("[data-theme-choice]").forEach(function (btn) {
+      var active = btn.dataset.themeChoice === cur;
+      btn.classList.toggle("on", active);
+      btn.setAttribute("aria-checked", active ? "true" : "false");
+    });
+  }
+
+  function setAppTheme(mode) {
+    if (mode !== "light" && mode !== "dark") return;
+    document.documentElement.dataset.theme = mode;
+    try { localStorage.setItem("diloch_theme", mode); } catch (e) {}
+    syncThemePickerUI();
+    toast(mode === "dark" ? "Tema oscuro activado" : "Tema claro activado");
+  }
+
+  function renderProfileAvatar(u) {
+    var img = $("#profAvatarImg");
+    var init = $("#profAvatarInitial");
+    var rem = $("#avatarRemoveBtn");
+    if (!img || !init) return;
+    var name = String((u && u.fullName) || (u && u.email) || "D").trim();
+    var letter = name ? name.charAt(0).toUpperCase() : "D";
+    var url = String((u && u.avatarUrl) || "").trim();
+    init.textContent = letter;
+    if (url) {
+      img.src = url + (url.indexOf("?") > -1 ? "&" : "?") + "t=" + Date.now();
+      img.hidden = false;
+      init.hidden = true;
+      if (rem) rem.hidden = false;
+    } else {
+      img.src = "";
+      img.hidden = true;
+      init.hidden = false;
+      if (rem) rem.hidden = true;
+    }
+  }
+
   function openLegalModal(tab) {
     var modal = $("#legalModal");
     if (!modal) return;
-    var active = tab === "terminos" ? "terminos" : "privacidad";
+    var active = (tab === "terminos" || tab === "aviso") ? tab : "privacidad";
     $$("#legalTabs button[data-legal-tab]").forEach(function (b) {
       b.classList.toggle("on", b.dataset.legalTab === active);
     });
     if ($("#legal-privacidad")) $("#legal-privacidad").hidden = active !== "privacidad";
     if ($("#legal-terminos")) $("#legal-terminos").hidden = active !== "terminos";
+    if ($("#legal-aviso")) $("#legal-aviso").hidden = active !== "aviso";
     modal.hidden = false;
   }
 
@@ -2811,6 +2864,12 @@
       return;
     }
 
+    var themeBtn = e.target.closest("[data-theme-choice]");
+    if (themeBtn) {
+      setAppTheme(themeBtn.dataset.themeChoice);
+      return;
+    }
+
     var legalTrigger = e.target.closest("[data-legal]");
     if (legalTrigger) {
       e.preventDefault();
@@ -2859,6 +2918,24 @@
 
     if (act === "view") {
       renderClientDetail(val);
+    } else if (act === "pick-avatar") {
+      if ($("#avatarFile")) $("#avatarFile").click();
+    } else if (act === "focus-prof-name") {
+      if ($("#e1")) {
+        $("#e1").focus();
+        $("#e1").select();
+      }
+      if ($("#profSaveRow")) $("#profSaveRow").hidden = false;
+    } else if (act === "remove-avatar") {
+      state.busy = true;
+      api("api/wallet.php?action=avatar_remove", { method: "POST", body: "{}" })
+        .then(function () {
+          if (state.user) state.user.avatarUrl = "";
+          renderProfileAvatar(state.user || {});
+          toast("Foto de perfil eliminada");
+        })
+        .catch(function (err) { toast(err.message || "No se pudo quitar la foto."); })
+        .finally(function () { state.busy = false; });
     } else if (act === "google-oauth" || act === "google-prompt") {
       if (!state.googleClientId) {
         toast("El acceso con Google aún no está configurado en el servidor.");
@@ -3436,6 +3513,31 @@
         .finally(function () { state.busy = false; e.target.value = ""; });
     }
 
+    if (e.target.id === "avatarFile") {
+      var avFile = e.target.files && e.target.files[0];
+      if (!avFile) return;
+      if (avFile.size > 3 * 1024 * 1024) {
+        toast("La foto debe pesar máximo 3 MB.");
+        e.target.value = "";
+        return;
+      }
+      var avFd = new FormData();
+      avFd.append("avatar", avFile);
+      state.busy = true;
+      toast("Subiendo foto de perfil...");
+      api("api/wallet.php?action=avatar_upload", { method: "POST", body: avFd })
+        .then(function (res) {
+          if (res && res.avatarUrl) {
+            if (state.user) state.user.avatarUrl = res.avatarUrl;
+            renderProfileAvatar(state.user || { avatarUrl: res.avatarUrl });
+            toast("Foto de perfil actualizada");
+          }
+        })
+        .catch(function (err) { toast(err.message || "No se pudo subir la foto."); })
+        .finally(function () { state.busy = false; e.target.value = ""; });
+      return;
+    }
+
     if (e.target.id === "n1" || e.target.id === "n2") {
       api("api/wallet.php?action=profile", {
         method: "PATCH", body: JSON.stringify({ notifyPoints: $("#n1").checked, notifyPromos: $("#n2").checked })
@@ -3596,10 +3698,13 @@
           fullName: $("#e1").value.trim(),
           phone: $("#e2").value.trim(),
           birthDate: $("#eBirth") ? $("#eBirth").value : "",
-          taxId: $("#eTax") ? $("#eTax").value.trim() : "",
-          email: $("#e3").value.trim()
+          taxId: $("#eTax") ? $("#eTax").value.trim() : ""
         })
-      }).then(function () { toast("Cambios guardados"); return fillCustomerPanel(); })
+      }).then(function () {
+        toast("Cambios guardados");
+        if ($("#profSaveRow")) $("#profSaveRow").hidden = true;
+        return fillCustomerPanel();
+      })
         .catch(function (err) { toast(err.message); })
         .finally(function () { state.busy = false; });
     }
@@ -3931,6 +4036,14 @@
     });
   })();
 
+  document.addEventListener("input", function (e) {
+    if (e.target && e.target.id === "e1" && $("#profSaveRow")) {
+      var changed = e.target.value.trim() !== String(e.target.dataset.orig || "").trim();
+      $("#profSaveRow").hidden = !changed;
+    }
+  });
+
+  syncThemePickerUI();
   $("#demoDots").innerHTML = dots(6, 10);
   window.addEventListener("hashchange", route);
 

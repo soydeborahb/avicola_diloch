@@ -1314,6 +1314,302 @@ summary { font-weight: 800; cursor: pointer; }
   .card { padding: 16px; }
 }
 
+/* Perfil moderno Avícola Diloch */
+.prof-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.prof-col {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.prof-card {
+  background: var(--paper);
+  border: 1.5px solid var(--line);
+  border-radius: 22px;
+  padding: 26px 24px;
+  box-shadow: 0 10px 30px rgba(58, 20, 16, .06);
+}
+.prof-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.prof-card-head h2 {
+  font-family: "Nunito Sans", system-ui, sans-serif;
+  font-weight: 800;
+  font-size: 1.25rem;
+  margin: 0;
+  color: var(--ink);
+}
+.prof-ic {
+  width: 22px;
+  height: 22px;
+  color: var(--red);
+  flex: none;
+}
+.prof-sub {
+  margin: 0 0 18px;
+  font-size: .92rem;
+  color: var(--mute);
+}
+
+.prof-avatar-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 14px 0 22px;
+}
+.prof-avatar-wrap {
+  position: relative;
+  width: 112px;
+  height: 112px;
+}
+.prof-avatar {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--red) 0%, #9E0B22 100%);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font: 800 2.75rem "Nunito Sans", system-ui, sans-serif;
+  overflow: hidden;
+  border: 4px solid var(--paper);
+  box-shadow: 0 8px 22px rgba(200, 16, 46, .22);
+  user-select: none;
+}
+.prof-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.prof-cam-btn {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 3px solid var(--paper);
+  background: var(--ink);
+  color: var(--bg);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, .2);
+  transition: transform .15s ease, background .15s ease;
+}
+.prof-cam-btn:hover { background: var(--red); color: #fff; transform: scale(1.06); }
+.prof-cam-btn svg { width: 17px; height: 17px; }
+.prof-remove-photo {
+  margin-top: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--mute);
+  font: 700 .82rem "Nunito Sans", sans-serif;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.prof-remove-photo:hover { color: var(--red); }
+
+.prof-field { margin-bottom: 16px; }
+.prof-field label {
+  font-size: .88rem;
+  font-weight: 800;
+  margin: 0 0 6px;
+  color: var(--ink);
+}
+.prof-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.prof-input-wrap input {
+  width: 100%;
+  padding: 12px 42px 12px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .96rem;
+  font-weight: 700;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.prof-input-wrap input:focus {
+  outline: none;
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px rgba(200, 16, 46, .12);
+}
+.prof-input-wrap.is-locked input {
+  background: var(--bg);
+  color: var(--mute);
+  cursor: default;
+}
+.prof-input-wrap.is-locked input:focus {
+  border-color: var(--line);
+  box-shadow: none;
+}
+.prof-field-ic {
+  position: absolute;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--mute);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 8px;
+}
+button.prof-field-ic:hover { color: var(--red); background: var(--bg); }
+span.prof-field-ic { cursor: default; pointer-events: none; }
+.prof-field-ic svg { width: 17px; height: 17px; }
+
+.prof-save-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: -4px 0 14px;
+}
+
+.prof-badge-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 18px 0 4px;
+}
+.prof-role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--bg);
+  color: var(--red);
+  font: 800 .78rem/1 "Nunito Sans", sans-serif;
+  letter-spacing: .08em;
+}
+.prof-role-badge svg { width: 15px; height: 15px; color: var(--red); }
+
+.prof-extra {
+  margin: 18px 0 0;
+  border: 1.5px solid var(--line);
+  background: var(--bg);
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+.prof-extra summary {
+  font-size: .88rem;
+  color: var(--mute);
+  cursor: pointer;
+}
+.prof-extra-body { margin-top: 10px; }
+.prof-extra-body input {
+  border-width: 1.5px;
+  border-color: var(--line);
+  background: var(--paper);
+}
+
+.theme-picker {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+.theme-opt {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px 14px;
+  border-radius: 16px;
+  border: 2px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font: 800 .96rem "Nunito Sans", sans-serif;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, transform .12s ease;
+}
+.theme-opt:hover { border-color: var(--red); transform: translateY(-1px); }
+.theme-opt.on {
+  border-color: var(--red);
+  background: var(--paper);
+  box-shadow: 0 6px 18px rgba(200, 16, 46, .12);
+}
+.theme-svg { width: 26px; height: 26px; color: var(--mute); }
+.theme-opt.on .theme-svg { color: var(--red); }
+.theme-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--red);
+  color: #fff;
+  font-size: .78rem;
+  font-weight: 800;
+  display: none;
+  place-items: center;
+}
+.theme-opt.on .theme-check { display: grid; }
+
+.legal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.legal-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px 16px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font: 800 .96rem "Nunito Sans", sans-serif;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, transform .12s ease;
+}
+.legal-row:hover {
+  border-color: var(--red);
+  background: var(--bg);
+  transform: translateX(2px);
+}
+.legal-row-ic {
+  width: 22px;
+  height: 22px;
+  color: var(--red);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.legal-row-ic svg { width: 20px; height: 20px; }
+.legal-row-txt { flex: 1 1 auto; }
+.legal-row-chev {
+  font-size: 1.35rem;
+  line-height: 1;
+  color: var(--mute);
+  font-weight: 400;
+}
+
+@media (max-width: 900px) {
+  .prof-grid { grid-template-columns: 1fr; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .stamp { animation: pop .6s ease-out; }
   @keyframes pop { from { transform: rotate(-8deg) scale(.9); opacity: 0; } }
