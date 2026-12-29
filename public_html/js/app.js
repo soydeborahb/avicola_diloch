@@ -1548,13 +1548,16 @@
     }
   }
 
-  function pollVerificationOnce() {
+  function pollVerificationOnce(manual) {
     if (verifyPollBusy || state.user) return;
     var tok = state.verifyPollToken || "";
     if (!tok) {
       try { tok = sessionStorage.getItem("diloch_verify_poll") || ""; } catch (e) {}
     }
-    if (!tok) return;
+    if (!tok) {
+      if (manual) toast("Vuelve a iniciar sesión para generar un nuevo enlace.");
+      return;
+    }
     verifyPollBusy = true;
     api("api/auth.php?action=poll_verification", {
       method: "POST",
@@ -1570,8 +1573,11 @@
         state.user = d.user;
         toast("¡Cuenta verificada! Abriendo tu Tarjeta Diloch...");
         location.hash = d.user.role === "CUSTOMER" ? "tarjeta" : "admin";
+      } else if (manual) {
+        toast("Aún no detectamos la verificación. Pulsa «Verificar cuenta» en tu correo.");
       }
     }).catch(function () {
+      if (manual) toast("No se pudo comprobar en este momento. Intenta de nuevo.");
     }).finally(function () {
       verifyPollBusy = false;
     });
@@ -3017,6 +3023,8 @@
       }).catch(function (err) {
         if ($("#loginErr")) { $("#loginErr").textContent = err.message; $("#loginErr").classList.add("on"); }
       }).finally(function () { state.busy = false; });
+    } else if (act === "check-verified-now") {
+      pollVerificationOnce(true);
     } else if (act === "resend-verify-reg" || act === "resend-verify-login" || act === "resend-verify-screen") {
       var rvEmail = act === "resend-verify-screen"
         ? (state.lastVerifyEmail || "")
@@ -4108,6 +4116,7 @@
       .catch(function () { state.user = null; });
   }).finally(function () {
     route();
+    if (!state.user) pollVerificationOnce(false);
     if (state.demoMode) {
       toast("Vista previa local activa (sin PHP/MySQL)");
     }

@@ -275,26 +275,47 @@ if ($action === 'google_login') {
             ]);
         }
 
-        $purpose = empty($user['email_verified_at']) ? 'VERIFY_EMAIL' : 'MAGIC_LOGIN';
-        $pollToken = null;
-        $mailSent = send_customer_verification_email($pdo, $userId, $email, $newName, $purpose, $pollToken);
-        write_audit_log(
-            $userId,
-            'GOOGLE_VERIFICATION_SENT',
-            'USER',
-            (string)$userId,
-            ['email' => $email, 'purpose' => $purpose, 'mailSent' => $mailSent],
-            'AUTH',
-            "Envió correo de verificación tras acceso con Google ({$email})"
-        );
+        if (empty($user['email_verified_at'])) {
+            $pollToken = null;
+            $mailSent = send_customer_verification_email($pdo, $userId, $email, $newName, 'VERIFY_EMAIL', $pollToken);
+            write_audit_log(
+                $userId,
+                'GOOGLE_VERIFICATION_SENT',
+                'USER',
+                (string)$userId,
+                ['email' => $email, 'purpose' => 'VERIFY_EMAIL', 'mailSent' => $mailSent],
+                'AUTH',
+                "Envió correo de verificación pendiente tras acceso con Google ({$email})"
+            );
+
+            json_response(200, [
+                'needsTaxId' => false,
+                'needsVerification' => true,
+                'email' => $email,
+                'pollToken' => $pollToken,
+                'mailSent' => $mailSent,
+                'message' => 'Te enviamos un correo con el botón «Verificar cuenta». Ábrelo para activar y acceder a tu Tarjeta Diloch.',
+            ]);
+        }
+
+        create_session_cookie($userId, true);
+        write_audit_log($userId, 'GOOGLE_LOGIN_SUCCESS', 'USER', (string)$userId, ['email' => $email], 'AUTH', "Ingresó con Google ({$email})");
 
         json_response(200, [
             'needsTaxId' => false,
-            'needsVerification' => true,
-            'email' => $email,
-            'pollToken' => $pollToken,
-            'mailSent' => $mailSent,
-            'message' => 'Te enviamos un correo con el botón «Verificar cuenta». Ábrelo para acceder a tu Tarjeta Diloch (revisa también Spam).',
+            'user' => [
+                'id' => $userId,
+                'email' => $email,
+                'fullName' => $newName,
+                'phone' => $user['phone'] !== null ? (string)$user['phone'] : '',
+                'taxId' => $existingTax,
+                'avatarUrl' => isset($user['avatar_url']) && $user['avatar_url'] !== null ? (string)$user['avatar_url'] : '',
+                'role' => 'CUSTOMER',
+                'branchId' => null,
+                'hasPassword' => isset($user['has_password']) ? (bool)$user['has_password'] : true,
+                'emailVerified' => true,
+                'permissions' => resolve_role_permissions('CUSTOMER'),
+            ],
         ]);
     }
 
@@ -559,13 +580,8 @@ if ($action === 'verify_email') {
         $pdo->prepare('UPDATE email_auth_tokens SET used_at = UTC_TIMESTAMP(3) WHERE id = ?')
             ->execute([(int)$row['id']]);
 
-        if ($purpose === 'VERIFY_EMAIL') {
-            $pdo->prepare('UPDATE users SET email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP(3)), failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
-                ->execute([$userId]);
-        } else {
-            $pdo->prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
-                ->execute([$userId]);
-        }
+        $pdo->prepare('UPDATE users SET email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP(3)), failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
+            ->execute([$userId]);
 
         $pdo->commit();
 
@@ -621,7 +637,7 @@ if ($action === 'poll_verification') {
              WHERE t.poll_token_hash = ?
                AND t.used_at IS NOT NULL
                AND t.poll_claimed_at IS NULL
-               AND t.used_at > DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 15 MINUTE)
+               AND u.email_verified_at IS NOT NULL
              LIMIT 1 FOR UPDATE'
         );
         $st->execute([$pollHash]);
@@ -757,29 +773,28 @@ if ($action === 'login') {
 
     $role = (string)$user['role'];
 
-    if ($role === 'CUSTOMER') {
-        $purpose = empty($user['email_verified_at']) ? 'VERIFY_EMAIL' : 'MAGIC_LOGIN';
+    if ($role === 'CUSTOMER' && array_key_exists('email_verified_at', $user) && empty($user['email_verified_at'])) {
         $pollToken = null;
-        $mailSent = send_customer_verification_email($pdo, (int)$user['id'], $email, (string)$user['full_name'], $purpose, $pollToken);
+        $mailSent = send_customer_verification_email($pdo, (int)$user['id'], $email, (string)$user['full_name'], 'VERIFY_EMAIL', $pollToken);
         write_audit_log(
             (int)$user['id'],
             'LOGIN_VERIFICATION_SENT',
             'USER',
             (string)$user['id'],
-            ['email' => $email, 'purpose' => $purpose, 'mailSent' => $mailSent],
+            ['email' => $email, 'purpose' => 'VERIFY_EMAIL', 'mailSent' => $mailSent],
             'AUTH',
-            "Envió correo con botón Verificar cuenta al iniciar sesión ({$email})"
+            "Envió correo con botón Verificar cuenta por correo aún no verificado ({$email})"
         );
         json_response(200, [
             'needsVerification' => true,
             'email' => $email,
             'pollToken' => $pollToken,
             'mailSent' => $mailSent,
-            'message' => 'Te enviamos un correo con el botón «Verificar cuenta». Ábrelo para acceder a tu Tarjeta Diloch (revisa también Spam).',
+            'message' => 'Tu correo aún no está verificado. Te enviamos un correo con el botón «Verificar cuenta» para activarlo.',
         ]);
     }
 
-    create_session_cookie((int)$user['id'], false);
+    create_session_cookie((int)$user['id'], $role === 'CUSTOMER');
     $branchId = $user['branch_id'] !== null ? (int)$user['branch_id'] : null;
 
     write_audit_log(
