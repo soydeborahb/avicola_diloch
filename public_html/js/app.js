@@ -1499,6 +1499,8 @@
       var fb = $("#" + pair[1]);
       if (!el || el.dataset.rendered === "1") return;
       el.innerHTML = "";
+      var btnW = Math.min(340, (el.parentElement && el.parentElement.offsetWidth) || 340);
+      if (btnW < 240) btnW = 300;
       window.google.accounts.id.renderButton(el, {
         type: "standard",
         theme: "outline",
@@ -1506,7 +1508,7 @@
         shape: "rectangular",
         text: "continue_with",
         locale: "es",
-        width: 340
+        width: btnW
       });
       el.dataset.rendered = "1";
       if (fb) fb.style.display = "none";
@@ -3097,7 +3099,7 @@
       if ($("#resendLoginWrap")) $("#resendLoginWrap").style.display = "none";
       var pwdVal = $("#l2").value;
       if (!pwdVal) {
-        $("#loginErr").textContent = "Escribe tu contraseña o pulsa el botón amarillo 'Entrar con enlace a mi correo'.";
+        $("#loginErr").textContent = "Ingresa tu contraseña para continuar o inicia sesión con Google.";
         $("#loginErr").classList.add("on");
         return;
       }
@@ -3137,34 +3139,23 @@
       api("api/auth.php?action=register", {
         method: "POST",
         body: JSON.stringify({
+          fullName: $("#r1") ? $("#r1").value.trim() : "",
+          phone: $("#r2") ? $("#r2").value.trim() : "",
           taxId: $("#rTax") ? $("#rTax").value.trim() : "",
           email: regEmail,
-          password: "",
+          password: $("#r4") ? $("#r4").value : "",
           acceptedTerms: !$("#rTerms") || $("#rTerms").checked
         })
       }).then(function (d) {
-        if (d.verificationRequired) {
-          state.lastRegisteredEmail = d.email || regEmail;
-          e.target.reset();
-          if ($("#regOk")) {
-            $("#regOk").textContent = d.message || "¡Revisa tu correo y pulsa 'Verificar mi cuenta'!";
-            $("#regOk").className = "msg on";
-          }
-          if ($("#regResendWrap")) $("#regResendWrap").style.display = "flex";
-          toast("Te enviamos el botón de verificación a tu correo");
-        } else if (d.user) {
+        if (d.user) {
           state.user = d.user;
           e.target.reset();
-          toast("Cuenta creada");
-          location.hash = "panel";
+          toast("¡Bienvenido! Tu Tarjeta Diloch ya está lista.");
+          location.hash = "tarjeta";
         }
       }).catch(function (err) {
         $("#regErr").textContent = err.message;
         $("#regErr").classList.add("on");
-        if (err.status === 409 && String(err.message || "").indexOf("verificado") > -1 && $("#regResendWrap")) {
-          state.lastRegisteredEmail = regEmail;
-          $("#regResendWrap").style.display = "flex";
-        }
       }).finally(function () { state.busy = false; });
     }
 

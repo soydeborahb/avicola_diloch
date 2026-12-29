@@ -331,37 +331,26 @@ if ($action === 'register') {
     if (!$acceptedTerms) {
         json_error(400, 'Debes aceptar la Política de Privacidad y los Términos del Programa para registrarte.');
     }
+    if (mb_strlen($fullName) < 2 || mb_strlen($fullName) > 140) {
+        json_error(400, 'Ingresa tu nombre completo.');
+    }
+    if (strlen($phone) < 7 || strlen($phone) > 30) {
+        json_error(400, 'Ingresa un número de celular válido.');
+    }
     if (strlen($taxId) < 10 || strlen($taxId) > 13) {
         json_error(400, 'Ingresa tu número de Cédula o RUC (10 a 13 dígitos).');
     }
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
         json_error(400, 'Ingresa un correo electrónico válido.');
     }
-    if ($password !== '' && (strlen($password) < 6 || strlen($password) > 128)) {
-        json_error(400, 'Si eliges poner contraseña, debe tener al menos 6 caracteres.');
-    }
-    if ($phone !== '' && (strlen($phone) < 7 || strlen($phone) > 30)) {
-        json_error(400, 'Ingresa un número de celular válido.');
+    if (strlen($password) < 6 || strlen($password) > 128) {
+        json_error(400, 'La contraseña debe tener al menos 6 caracteres.');
     }
 
-    if ($fullName === '') {
-        $fullName = 'Cliente ' . $taxId;
-    } else {
-        $fullName = mb_substr($fullName, 0, 140);
-    }
-
-    $chk = $pdo->prepare('SELECT id, email_verified_at FROM users WHERE email = ? LIMIT 1');
-    try {
-        $chk->execute([$email]);
-        $existingEmail = $chk->fetch();
-    } catch (Throwable) {
-        json_error(503, 'Falta aplicar database/004_email_verification_fast_signup.sql en phpMyAdmin.');
-    }
-    if ($existingEmail) {
-        if (empty($existingEmail['email_verified_at'])) {
-            json_error(409, 'Ese correo ya fue registrado pero aún no está verificado. Revisa tu bandeja o pulsa "Reenviar verificación".');
-        }
-        json_error(409, 'Ese correo ya tiene una cuenta registrada. Puedes ingresar directamente.');
+    $chk = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+    $chk->execute([$email]);
+    if ($chk->fetch()) {
+        json_error(409, 'Ese correo ya tiene una cuenta registrada. Puedes iniciar sesión.');
     }
 
     $tChk = $pdo->prepare('SELECT id FROM users WHERE tax_id = ? AND role = "CUSTOMER" LIMIT 1');
@@ -370,17 +359,15 @@ if ($action === 'register') {
         json_error(409, 'Esa cédula o RUC ya está asociada a una Tarjeta Diloch existente.');
     }
 
-    $hasPassword = $password !== '' ? 1 : 0;
-    $hash = password_hash($hasPassword ? $password : bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
-    $rawVerifyToken = bin2hex(random_bytes(32));
+    $hash = password_hash($password, PASSWORD_DEFAULT);
 
     $pdo->beginTransaction();
     try {
         $insU = $pdo->prepare(
             'INSERT INTO users (email, full_name, phone, tax_id, password_hash, has_password, role, email_verified_at)
-             VALUES (?, ?, ?, ?, ?, ?, "CUSTOMER", NULL)'
+             VALUES (?, ?, ?, ?, ?, 1, "CUSTOMER", UTC_TIMESTAMP(3))'
         );
-        $insU->execute([$email, $fullName, $phone !== '' ? $phone : null, $taxId, $hash, $hasPassword]);
+        $insU->execute([$email, mb_substr($fullName, 0, 140), mb_substr($phone, 0, 30), $taxId, $hash]);
         $userId = (int)$pdo->lastInsertId();
 
         $lastW = $pdo->query('SELECT COALESCE(MAX(id), 0) AS max_id FROM wallet_accounts FOR UPDATE')->fetch();
@@ -394,25 +381,9 @@ if ($action === 'register') {
         $insW->execute([$userId, $accountCode]);
         $walletId = (int)$pdo->lastInsertId();
 
-        $pdo->prepare(
-            'INSERT INTO email_auth_tokens (user_id, purpose, token_hash, expires_at)
-             VALUES (?, "VERIFY_EMAIL", ?, ?)'
-        )->execute([$userId, hash('sha256', $rawVerifyToken), gmdate('Y-m-d H:i:s', time() + 86400)]);
-
         $pdo->commit();
 
-        $verifyUrl = app_base_url() . '/#verificar?token=' . $rawVerifyToken;
-        $mailSent = send_diloch_email(
-            $pdo,
-            $email,
-            'Verifica tu cuenta · Tarjeta Diloch',
-            '¡Bienvenido a Avícola Diloch!',
-            '<p>Tu <b>Tarjeta Diloch</b> (<code>DILOCH-' . htmlspecialchars($accountCode, ENT_QUOTES, 'UTF-8') . '</code>) ya está casi lista.</p>'
-            . '<p>Pulsa el botón de abajo para <b>verificar tu correo</b> y abrir tu tarjeta automáticamente (no necesitas llenar nada más):</p>',
-            '✅ Verificar mi cuenta',
-            $verifyUrl,
-            'Este enlace es válido por 24 horas. Si no creaste esta cuenta, puedes ignorar este correo.'
-        );
+        create_session_cookie($userId, true);
 
         write_audit_log(
             $userId,
@@ -423,18 +394,26 @@ if ($action === 'register') {
                 'accountCode' => $accountCode,
                 'walletId' => $walletId,
                 'acceptedTerms' => true,
-                'hasPassword' => (bool)$hasPassword,
-                'verifyMailSent' => $mailSent,
+                'hasPassword' => true,
             ],
             'AUTH',
-            "Registro rápido de cliente {$email} ({$accountCode}) · verificación enviada"
+            "Registro de cliente {$email} ({$accountCode})"
         );
 
         json_response(201, [
-            'verificationRequired' => true,
-            'email' => $email,
-            'accountCode' => $accountCode,
-            'message' => '¡Casi listo! Te enviamos un correo a ' . $email . '. Abre el mensaje y pulsa "Verificar mi cuenta" para activar y abrir tu Tarjeta Diloch (revisa también Spam).',
+            'user' => [
+                'id' => $userId,
+                'email' => $email,
+                'fullName' => $fullName,
+                'phone' => $phone,
+                'taxId' => $taxId,
+                'role' => 'CUSTOMER',
+                'branchId' => null,
+                'hasPassword' => true,
+                'emailVerified' => true,
+                'permissions' => resolve_role_permissions('CUSTOMER'),
+                'accountCode' => $accountCode,
+            ],
         ]);
     } catch (Throwable) {
         if ($pdo->inTransaction()) {

@@ -28,9 +28,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=15">
+  <link rel="stylesheet" href="css/styles.css?v=16">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=22" defer></script>
+  <script src="js/app.js?v=23" defer></script>
 </head>
 <body>
 
@@ -172,7 +172,7 @@
 
       <form class="auth-panel" data-form="login">
         <h1 class="auth-heading">Iniciar sesión</h1>
-        <p class="auth-sub">Ingresa tus credenciales o accede con tu correo verificado</p>
+        <p class="auth-sub">Ingresa tus credenciales para continuar</p>
 
         <div class="input-icon">
           <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
@@ -181,7 +181,7 @@
 
         <div class="input-icon">
           <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-          <input id="l2" type="password" autocomplete="current-password" placeholder="Contraseña" aria-label="Contraseña">
+          <input id="l2" type="password" required autocomplete="current-password" placeholder="Contraseña" aria-label="Contraseña">
           <button type="button" class="ic-toggle" data-toggle-pwd="l2" aria-label="Mostrar u ocultar contraseña" title="Mostrar/ocultar">👁</button>
         </div>
 
@@ -191,10 +191,6 @@
         </div>
 
         <button class="auth-submit" type="submit">Iniciar sesión</button>
-
-        <button class="auth-magic-btn" type="button" data-act="magic-login" id="magicLoginBtn">
-          ✉️ Entrar sin contraseña (enlace a mi correo)
-        </button>
 
         <div class="msg err" id="loginErr"></div>
         <div class="msg" id="loginInfo"></div>
@@ -223,7 +219,7 @@
   </div>
 </div>
 
-<!-- Registro rápido (Diseño Split-Card Avícola Diloch: solo Cédula + Correo o Google) -->
+<!-- Registro (Diseño Split-Card Avícola Diloch: datos completos o Google + Cédula) -->
 <div id="v-registro" class="view">
   <div class="auth-shell">
     <a class="auth-close" href="#inicio" aria-label="Volver al inicio" title="Volver al inicio">✕</a>
@@ -235,7 +231,7 @@
         </a>
         <div class="auth-kicker">TARJETA DE FIDELIZACIÓN</div>
         <h2 class="auth-brand-title">Avícola Diloch</h2>
-        <p class="auth-brand-sub">Crea tu tarjeta digital gratis en segundos. Sin formularios largos: solo tu cédula y tu correo.</p>
+        <p class="auth-brand-sub">Crea tu tarjeta digital gratis y empieza a sumar sellos con cada compra desde $10 en nuestros locales.</p>
         <div class="auth-brand-art">
           <img src="images/logo-diloch.jpg" alt="Logo Avícola Diloch" width="112" height="112">
         </div>
@@ -247,11 +243,21 @@
 
       <form class="auth-panel" data-form="register" id="regForm">
         <h1 class="auth-heading">Crear cuenta</h1>
-        <p class="auth-sub">Ingresa tu cédula y correo para recibir tu enlace de verificación</p>
+        <p class="auth-sub">Completa tus datos o regístrate rápido con Google</p>
+
+        <div class="input-icon">
+          <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+          <input id="r1" placeholder="Nombre completo" aria-label="Nombre completo" required autocomplete="name">
+        </div>
+
+        <div class="input-icon">
+          <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>
+          <input id="r2" type="tel" placeholder="Celular (Ej. 0991234567)" aria-label="Celular" required autocomplete="tel">
+        </div>
 
         <div class="input-icon">
           <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M6.5 16c.6-1.5 2-2.2 2.5-2.2s1.9.7 2.5 2.2M14 9h4M14 13h4"/></svg>
-          <input id="rTax" inputmode="numeric" minlength="10" maxlength="13" placeholder="Número de Cédula o RUC" aria-label="Número de Cédula o RUC" required>
+          <input id="rTax" inputmode="numeric" minlength="10" maxlength="13" placeholder="Cédula o RUC (facturas SRI)" aria-label="Cédula o RUC" required>
         </div>
 
         <div class="input-icon">
@@ -259,12 +265,18 @@
           <input id="r3" type="email" placeholder="Correo electrónico" aria-label="Correo electrónico" required autocomplete="email">
         </div>
 
+        <div class="input-icon">
+          <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <input id="r4" type="password" minlength="6" maxlength="128" placeholder="Contraseña (mín. 6 caracteres)" aria-label="Contraseña" required autocomplete="new-password">
+          <button type="button" class="ic-toggle" data-toggle-pwd="r4" aria-label="Mostrar u ocultar contraseña" title="Mostrar/ocultar">👁</button>
+        </div>
+
         <label class="check-inline legal-check" style="margin:6px 0 14px">
           <input id="rTerms" type="checkbox" required>
           <span>Acepto la <a href="#privacidad" data-legal="privacidad">Política de Privacidad (LOPDP)</a> y los <a href="#terminos" data-legal="terminos">Términos Tarjeta Diloch</a>.</span>
         </label>
 
-        <button class="auth-submit" type="submit" id="regSubmitBtn">Crear y verificar mi correo</button>
+        <button class="auth-submit" type="submit" id="regSubmitBtn">Crear cuenta</button>
 
         <div class="msg err" id="regErr"></div>
         <div class="msg" id="regOk"></div>
@@ -348,38 +360,89 @@
   </div>
 </div>
 
-<!-- Recuperar -->
+<!-- Recuperar (Diseño Split-Card Avícola Diloch) -->
 <div id="v-recuperar" class="view">
-  <header class="top"><a class="logo" href="#inicio">Avícola <span>Diloch</span></a></header>
-  <div class="auth">
-    <form class="box" data-form="recover">
-      <h2>Recuperar contraseña</h2>
-      <p class="small" style="margin-top:0">Escribe tu correo y te enviaremos un enlace para crear una nueva contraseña.</p>
-      <label for="c1">Correo</label>
-      <input id="c1" type="email" required autocomplete="email">
-      <div class="row"><button class="btn red" type="submit">Enviar enlace</button></div>
-      <div class="msg" id="recMsg"></div>
-      <p class="small"><a href="#ingresar">Volver a ingresar</a></p>
-    </form>
+  <div class="auth-shell">
+    <a class="auth-close" href="#inicio" aria-label="Volver al inicio" title="Volver al inicio">✕</a>
+    <div class="auth-split">
+      <div class="auth-brand">
+        <a class="auth-brand-top" href="#inicio">
+          <img src="images/logo-diloch.jpg" alt="Avícola Diloch" width="34" height="34">
+          <span>Avícola Diloch</span>
+        </a>
+        <div class="auth-kicker">SOPORTE DE CUENTA</div>
+        <h2 class="auth-brand-title">Avícola Diloch</h2>
+        <p class="auth-brand-sub">¿Olvidaste tu contraseña? Te enviaremos un enlace seguro a tu correo para crear una nueva en segundos.</p>
+        <div class="auth-brand-art">
+          <img src="images/logo-diloch.jpg" alt="Logo Avícola Diloch" width="112" height="112">
+        </div>
+        <div class="auth-quote">
+          <p>“Tus puntos y tu Tarjeta Diloch siempre permanecen seguros.”</p>
+          <span>GUAYAQUIL · 3 SUCURSALES</span>
+        </div>
+      </div>
+
+      <form class="auth-panel" data-form="recover">
+        <h1 class="auth-heading">Recuperar contraseña</h1>
+        <p class="auth-sub">Escribe tu correo y te enviaremos un enlace para crear una nueva contraseña</p>
+
+        <div class="input-icon">
+          <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+          <input id="c1" type="email" required autocomplete="email" placeholder="Correo electrónico" aria-label="Correo electrónico">
+        </div>
+
+        <button class="auth-submit" type="submit">Enviar enlace de recuperación</button>
+        <div class="msg" id="recMsg"></div>
+        <p class="auth-foot"><a href="#ingresar">Volver a iniciar sesión</a></p>
+      </form>
+    </div>
   </div>
 </div>
 
-<!-- Restablecer contraseña (desde enlace de correo) -->
+<!-- Restablecer contraseña (Diseño Split-Card Avícola Diloch) -->
 <div id="v-restablecer" class="view">
-  <header class="top"><a class="logo" href="#inicio">Avícola <span>Diloch</span></a></header>
-  <div class="auth">
-    <form class="box" data-form="reset_password">
-      <h2>Crear nueva contraseña</h2>
-      <p class="small" style="margin-top:0">Ingresa tu nueva contraseña para volver a acceder a tu Tarjeta Diloch.</p>
-      <input type="hidden" id="rsToken" value="">
-      <label for="rs1">Nueva contraseña (mín. 6 caracteres)</label>
-      <input id="rs1" type="password" minlength="6" maxlength="128" required autocomplete="new-password">
-      <label for="rs2">Confirmar nueva contraseña</label>
-      <input id="rs2" type="password" minlength="6" maxlength="128" required autocomplete="new-password">
-      <div class="row"><button class="btn red" type="submit">Guardar nueva contraseña</button></div>
-      <div class="msg" id="rsMsg"></div>
-      <p class="small"><a href="#ingresar">Ir a ingresar</a> · <a href="#recuperar">Solicitar otro enlace</a></p>
-    </form>
+  <div class="auth-shell">
+    <a class="auth-close" href="#inicio" aria-label="Volver al inicio" title="Volver al inicio">✕</a>
+    <div class="auth-split">
+      <div class="auth-brand">
+        <a class="auth-brand-top" href="#inicio">
+          <img src="images/logo-diloch.jpg" alt="Avícola Diloch" width="34" height="34">
+          <span>Avícola Diloch</span>
+        </a>
+        <div class="auth-kicker">NUEVA CLAVE</div>
+        <h2 class="auth-brand-title">Avícola Diloch</h2>
+        <p class="auth-brand-sub">Crea una contraseña nueva de al menos 6 caracteres para volver a acceder a tu Tarjeta Diloch.</p>
+        <div class="auth-brand-art">
+          <img src="images/logo-diloch.jpg" alt="Logo Avícola Diloch" width="112" height="112">
+        </div>
+        <div class="auth-quote">
+          <p>“Por seguridad, este enlace solo puede usarse una vez.”</p>
+          <span>TARJETA DILOCH DIGITAL</span>
+        </div>
+      </div>
+
+      <form class="auth-panel" data-form="reset_password">
+        <h1 class="auth-heading">Nueva contraseña</h1>
+        <p class="auth-sub">Ingresa y confirma tu nueva contraseña</p>
+        <input type="hidden" id="rsToken" value="">
+
+        <div class="input-icon">
+          <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <input id="rs1" type="password" minlength="6" maxlength="128" required autocomplete="new-password" placeholder="Nueva contraseña (mín. 6 caracteres)" aria-label="Nueva contraseña">
+          <button type="button" class="ic-toggle" data-toggle-pwd="rs1" aria-label="Mostrar u ocultar contraseña">👁</button>
+        </div>
+
+        <div class="input-icon">
+          <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <input id="rs2" type="password" minlength="6" maxlength="128" required autocomplete="new-password" placeholder="Confirmar nueva contraseña" aria-label="Confirmar nueva contraseña">
+          <button type="button" class="ic-toggle" data-toggle-pwd="rs2" aria-label="Mostrar u ocultar contraseña">👁</button>
+        </div>
+
+        <button class="auth-submit" type="submit">Guardar nueva contraseña</button>
+        <div class="msg" id="rsMsg"></div>
+        <p class="auth-foot"><a href="#ingresar">Ir a iniciar sesión</a> · <a href="#recuperar">Solicitar otro enlace</a></p>
+      </form>
+    </div>
   </div>
 </div>
 
