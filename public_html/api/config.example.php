@@ -31,4 +31,7 @@ return [
     'google_wallet_issuer_id' => '',
     'google_wallet_class_suffix' => 'avicola_diloch_fidelizacion_v1',
     'google_wallet_key_file' => __DIR__ . '/google-wallet-key.json',
+
+    // Acceso con Google (Google Identity Services - OAuth Client ID web)
+    'google_oauth_client_id' => '',
 ];

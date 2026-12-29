@@ -39,6 +39,7 @@ try {
         'products' => $products,
         'siteSettings' => $siteSettings,
         'promotions' => $promotions,
+        'googleClientId' => trim((string)($cfg['google_oauth_client_id'] ?? '')),
         'pointsPerCard' => (int)($cfg['points_per_card'] ?? 10),
         'minPurchaseDollars' => ((int)($cfg['min_purchase_for_point_cents'] ?? 1000)) / 100,
     ]);

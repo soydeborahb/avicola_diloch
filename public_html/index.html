@@ -28,9 +28,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=13">
+  <link rel="stylesheet" href="css/styles.css?v=14">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=20" defer></script>
+  <script src="js/app.js?v=21" defer></script>
 </head>
 <body>
 
@@ -154,7 +154,10 @@
   <div class="auth">
     <form class="box" data-form="login">
       <h2>Ingresar</h2>
-      <p class="small" style="margin-top:0">Si ya verificaste tu correo, puedes entrar con <b>1 clic desde tu correo</b> o usando tu contraseña.</p>
+      <div class="google-auth-block" id="googleLoginBlock" hidden>
+        <div class="google-btn-slot" id="googleSignInLogin"></div>
+        <div class="auth-divider"><span>o ingresa con tu correo</span></div>
+      </div>
       <label for="l1">Correo electrónico</label>
       <input id="l1" type="email" required autocomplete="email" placeholder="tu-correo@gmail.com">
       <div class="row" style="margin-top:12px">
@@ -184,19 +187,21 @@
   </div>
 </div>
 
-<!-- Registro rápido (solo Cédula + Correo y verificación en 1 clic) -->
+<!-- Registro rápido (Acceder con Google o solo Cédula + Correo) -->
 <div id="v-registro" class="view">
   <header class="top"><a class="logo" href="#inicio">Avícola <span>Diloch</span></a></header>
   <div class="auth">
     <form class="box" data-form="register" id="regForm">
       <h2>Crear mi tarjeta</h2>
-      <p class="small" style="margin-top:0">Solo llena tu <b>Cédula/RUC</b> y tu <b>correo</b>. Te enviaremos un botón para verificar tu cuenta en 1 clic.</p>
+      <div class="google-auth-block" id="googleRegBlock" hidden>
+        <div class="google-btn-slot" id="googleSignInReg"></div>
+        <div class="auth-divider"><span>o ingresa tus datos</span></div>
+      </div>
+      <p class="small" style="margin-top:0">Solo ingresa tu <b>Cédula/RUC</b> y tu <b>correo</b>. Te enviaremos un botón para verificar tu cuenta en 1 clic.</p>
       <label for="rTax">Cédula o RUC *</label>
       <input id="rTax" inputmode="numeric" minlength="10" maxlength="13" placeholder="Ej. 0912345678" required>
       <label for="r3">Correo electrónico *</label>
       <input id="r3" type="email" placeholder="tu-correo@gmail.com" required autocomplete="email">
-      <label for="r4">Contraseña <small>(opcional — por si prefieres entrar con clave)</small></label>
-      <input id="r4" type="password" minlength="6" maxlength="128" placeholder="Déjala vacía si prefieres entrar solo con tu correo" autocomplete="new-password">
       <label class="check-inline legal-check" style="margin-top:14px">
         <input id="rTerms" type="checkbox" required>
         <span>Acepto la <a href="#privacidad" data-legal="privacidad">Política de Privacidad (LOPDP Ecuador)</a> y los <a href="#terminos" data-legal="terminos">Términos de la Tarjeta Diloch</a>.</span>
@@ -208,6 +213,27 @@
         <button class="btn sm" type="button" data-act="resend-verify-reg">📩 Reenviar correo de verificación</button>
       </div>
       <p class="small">¿Ya tienes cuenta? <a href="#ingresar">Ingresar</a></p>
+    </form>
+  </div>
+</div>
+
+<!-- Último paso tras Acceder con Google: pedir solo Cédula/RUC -->
+<div id="v-completar-cedula" class="view">
+  <header class="top"><a class="logo" href="#inicio">Avícola <span>Diloch</span></a></header>
+  <div class="auth">
+    <form class="box" data-form="complete_google_signup" id="googleTaxForm">
+      <h2>¡Solo falta tu cédula!</h2>
+      <p class="small" id="gTaxIntro" style="margin-top:0">Tu correo de Google ya está verificado. Ingresa tu <b>Cédula o RUC</b> para vincular tus facturas del SRI y activar tu Tarjeta Diloch.</p>
+      <input type="hidden" id="gPendingToken" value="">
+      <label for="gTaxInput">Cédula o RUC *</label>
+      <input id="gTaxInput" inputmode="numeric" minlength="10" maxlength="13" placeholder="Ej. 0912345678" required>
+      <label class="check-inline legal-check" style="margin-top:14px">
+        <input id="gTerms" type="checkbox" required>
+        <span>Acepto la <a href="#privacidad" data-legal="privacidad">Política de Privacidad (LOPDP Ecuador)</a> y los <a href="#terminos" data-legal="terminos">Términos de la Tarjeta Diloch</a>.</span>
+      </label>
+      <div class="row"><button class="btn red" type="submit" style="width:100%;text-align:center">Activar mi Tarjeta Diloch</button></div>
+      <div class="msg err" id="gTaxErr"></div>
+      <p class="small"><a href="#ingresar">Volver a ingresar</a></p>
     </form>
   </div>
 </div>

@@ -758,6 +758,29 @@ summary { font-weight: 800; cursor: pointer; }
   pointer-events: none;
 }
 
+.google-auth-block[hidden] { display: none; }
+.google-auth-block { margin-bottom: 14px; }
+.google-btn-slot {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 8px;
+  color: var(--mute);
+  font-size: .86rem;
+  font-weight: 800;
+}
+.auth-divider::before, .auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 2px;
+  background: var(--line);
+}
+
 @media (max-width: 980px) {
   .promo-grid { grid-template-columns: repeat(2, minmax(0, 340px)); }
 }

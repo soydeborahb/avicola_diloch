@@ -35,7 +35,7 @@
 
   var PANES = ["panel", "tarjeta", "mis-ubicaciones", "perfil", "ajustes", "soporte"];
   var ADM = ["admin", "caja", "clientes", "premios", "sitio", "contabilidad", "roles", "auditoria", "qr-registro"];
-  var PUB = ["inicio", "ubicaciones", "ingresar", "registro", "recuperar", "restablecer", "verificar"];
+  var PUB = ["inicio", "ubicaciones", "ingresar", "registro", "recuperar", "restablecer", "verificar", "completar-cedula"];
   var DEMO_STORAGE_KEY = "diloch_local_preview_v3";
   var CHART_COLORS = ["#C8102E", "#2F7D3B", "#FFC72C", "#3A1410", "#D95D39", "#4A7C59"];
 
@@ -64,6 +64,9 @@
     rolesData: null,
     selectedClientCode: null,
     lastRegisteredEmail: "",
+    googleClientId: "",
+    googleInitDone: false,
+    pendingGoogle: null,
     qrRenderedFor: null,
     busy: false,
     demoMode: false
@@ -1452,6 +1455,78 @@
     updateWhatsAppFloatVisibility(ADM.indexOf(hashNow) > -1);
   }
 
+  function handleGoogleCredential(response) {
+    if (!response || !response.credential || state.busy) return;
+    state.busy = true;
+    toast("Verificando tu cuenta de Google...");
+    api("api/auth.php?action=google_login", {
+      method: "POST",
+      body: JSON.stringify({ credential: response.credential })
+    }).then(function (d) {
+      if (d.needsTaxId && d.pendingToken) {
+        state.pendingGoogle = d;
+        if ($("#gPendingToken")) $("#gPendingToken").value = d.pendingToken;
+        if ($("#gTaxIntro")) {
+          $("#gTaxIntro").innerHTML = "Hola <b>" + esc(d.fullName || "") + "</b> (<code>" + esc(d.email || "") + "</code>). Tu correo de Google ya está verificado. Ingresa tu <b>Cédula o RUC</b> para activar tu Tarjeta Diloch.";
+        }
+        if ($("#gTaxErr")) $("#gTaxErr").classList.remove("on");
+        location.hash = "completar-cedula";
+      } else if (d.user) {
+        state.user = d.user;
+        toast("¡Bienvenido de vuelta!");
+        location.hash = "tarjeta";
+      }
+    }).catch(function (err) {
+      toast((err && err.message) || "No se pudo iniciar sesión con Google.");
+    }).finally(function () { state.busy = false; });
+  }
+
+  function renderGoogleSignInButtons() {
+    if (!state.googleClientId || !window.google || !window.google.accounts || !window.google.accounts.id) return;
+    if (!state.googleInitDone) {
+      window.google.accounts.id.initialize({
+        client_id: state.googleClientId,
+        callback: handleGoogleCredential,
+        ux_mode: "popup"
+      });
+      state.googleInitDone = true;
+    }
+    ["googleSignInLogin", "googleSignInReg"].forEach(function (slotId) {
+      var el = $("#" + slotId);
+      if (!el || el.dataset.rendered === "1") return;
+      el.innerHTML = "";
+      window.google.accounts.id.renderButton(el, {
+        type: "standard",
+        theme: "outline",
+        size: "large",
+        shape: "pill",
+        text: "continue_with",
+        locale: "es",
+        width: 320
+      });
+      el.dataset.rendered = "1";
+    });
+  }
+
+  function initGoogleSignIn() {
+    if (!state.googleClientId) return;
+    if ($("#googleLoginBlock")) $("#googleLoginBlock").hidden = false;
+    if ($("#googleRegBlock")) $("#googleRegBlock").hidden = false;
+
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      renderGoogleSignInButtons();
+      return;
+    }
+    if ($("#gsiScript")) return;
+    var s = document.createElement("script");
+    s.id = "gsiScript";
+    s.src = "https://accounts.google.com/gsi/client";
+    s.async = true;
+    s.defer = true;
+    s.onload = renderGoogleSignInButtons;
+    document.head.appendChild(s);
+  }
+
   function loadPublicConfig() {
     return api("api/public.php").then(function (data) {
       if (Array.isArray(data.branches) && data.branches.length > 0) state.branches = data.branches;
@@ -1461,10 +1536,12 @@
       }
       if (Array.isArray(data.promotions)) state.promotions = data.promotions;
       if (Array.isArray(data.rewardOptions)) state.rewardOptions = data.rewardOptions;
+      if (data.googleClientId) state.googleClientId = String(data.googleClientId).trim();
       state.pointsPerCard = data.pointsPerCard || 10;
       state.minPurchaseDollars = data.minPurchaseDollars || 10;
       renderBranchesAndProducts();
       renderSitePublicContent();
+      initGoogleSignIn();
     }).catch(function () {
       renderBranchesAndProducts();
       renderSitePublicContent();
@@ -2362,6 +2439,13 @@
       renderAdminPanel(h);
       if (h === "caja") applyPendingClienteToCaja();
       renderRegQRs();
+    } else if (h === "ingresar" || h === "registro") {
+      renderGoogleSignInButtons();
+    } else if (h === "completar-cedula") {
+      if (!$("#gPendingToken") || !$("#gPendingToken").value) {
+        location.hash = "registro";
+        return;
+      }
     } else if (h === "inicio") {
       renderRegQRs();
       renderSitePublicContent();
@@ -3031,19 +3115,13 @@
         return;
       }
       var regEmail = $("#r3").value.trim();
-      var regPwd = $("#r4") ? $("#r4").value : "";
-      if (regPwd !== "" && regPwd.length < 6) {
-        $("#regErr").textContent = "Si decides poner contraseña, debe tener al menos 6 caracteres.";
-        $("#regErr").classList.add("on");
-        return;
-      }
       state.busy = true;
       api("api/auth.php?action=register", {
         method: "POST",
         body: JSON.stringify({
           taxId: $("#rTax") ? $("#rTax").value.trim() : "",
           email: regEmail,
-          password: regPwd,
+          password: "",
           acceptedTerms: !$("#rTerms") || $("#rTerms").checked
         })
       }).then(function (d) {
@@ -3069,6 +3147,33 @@
           state.lastRegisteredEmail = regEmail;
           $("#regResendWrap").style.display = "flex";
         }
+      }).finally(function () { state.busy = false; });
+    }
+
+    if (f === "complete_google_signup") {
+      $("#gTaxErr").classList.remove("on");
+      if ($("#gTerms") && !$("#gTerms").checked) {
+        $("#gTaxErr").textContent = "Debes aceptar la Política de Privacidad y los Términos del Programa.";
+        $("#gTaxErr").classList.add("on");
+        return;
+      }
+      state.busy = true;
+      api("api/auth.php?action=complete_google_signup", {
+        method: "POST",
+        body: JSON.stringify({
+          pendingToken: $("#gPendingToken").value,
+          taxId: $("#gTaxInput").value.trim(),
+          acceptedTerms: !$("#gTerms") || $("#gTerms").checked
+        })
+      }).then(function (d) {
+        state.user = d.user;
+        state.pendingGoogle = null;
+        e.target.reset();
+        toast("¡Tarjeta Diloch activada!");
+        location.hash = "tarjeta";
+      }).catch(function (err) {
+        $("#gTaxErr").textContent = err.message;
+        $("#gTaxErr").classList.add("on");
       }).finally(function () { state.busy = false; });
     }
 

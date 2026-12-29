@@ -23,8 +23,301 @@ if ($method !== 'POST') {
 
 $body = read_json_body();
 
-if (in_array($action, ['register', 'verify_email', 'resend_verification', 'magic_link', 'login'], true)) {
+if (in_array($action, ['register', 'verify_email', 'resend_verification', 'magic_link', 'login', 'google_login', 'complete_google_signup'], true)) {
     ensure_email_auth_schema($pdo);
+}
+
+function google_pending_secret(): string
+{
+    $cfg = load_config();
+    return hash('sha256', (string)($cfg['db_pass'] ?? '') . '|' . (string)($cfg['sri_webhook_key'] ?? '') . '|diloch-google-signup-v1');
+}
+
+function sign_google_pending_token(array $payload): string
+{
+    $b64 = rtrim(strtr(base64_encode((string)json_encode($payload, JSON_UNESCAPED_UNICODE)), '+/', '-_'), '=');
+    $sig = hash_hmac('sha256', $b64, google_pending_secret());
+    return $b64 . '.' . $sig;
+}
+
+function verify_google_pending_token(string $token): ?array
+{
+    $parts = explode('.', $token);
+    if (count($parts) !== 2) {
+        return null;
+    }
+    $expected = hash_hmac('sha256', $parts[0], google_pending_secret());
+    if (!hash_equals($expected, $parts[1])) {
+        return null;
+    }
+    $raw = base64_decode(strtr($parts[0], '-_', '+/'), true);
+    if (!is_string($raw)) {
+        return null;
+    }
+    $data = json_decode($raw, true);
+    if (!is_array($data) || empty($data['email']) || (int)($data['exp'] ?? 0) < time()) {
+        return null;
+    }
+    return $data;
+}
+
+function verify_google_id_token(string $idToken, string $expectedClientId): ?array
+{
+    if ($idToken === '' || $expectedClientId === '' || !function_exists('curl_init')) {
+        return null;
+    }
+    $ch = curl_init('https://oauth2.googleapis.com/tokeninfo?id_token=' . rawurlencode($idToken));
+    if ($ch === false) {
+        return null;
+    }
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 8,
+        CURLOPT_CONNECTTIMEOUT => 4,
+    ]);
+    $resp = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($status !== 200 || !is_string($resp)) {
+        return null;
+    }
+    $data = json_decode($resp, true);
+    if (!is_array($data)) {
+        return null;
+    }
+
+    $aud = (string)($data['aud'] ?? '');
+    $iss = (string)($data['iss'] ?? '');
+    $exp = (int)($data['exp'] ?? 0);
+    $email = strtolower(trim((string)($data['email'] ?? '')));
+    $emailVerified = ($data['email_verified'] ?? false) === true || ($data['email_verified'] ?? '') === 'true';
+
+    if ($aud !== $expectedClientId || !in_array($iss, ['https://accounts.google.com', 'accounts.google.com'], true)) {
+        return null;
+    }
+    if ($exp <= time() || !$emailVerified || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return null;
+    }
+
+    return [
+        'email' => $email,
+        'fullName' => trim((string)($data['name'] ?? '')),
+    ];
+}
+
+if ($action === 'google_login') {
+    $cfg = load_config();
+    $googleClientId = trim((string)($cfg['google_oauth_client_id'] ?? ''));
+    if ($googleClientId === '') {
+        json_error(503, 'El acceso con Google aún no está activado en el servidor.');
+    }
+
+    $credential = trim((string)($body['credential'] ?? ''));
+    $gUser = verify_google_id_token($credential, $googleClientId);
+    if ($gUser === null) {
+        json_error(401, 'No se pudo validar tu cuenta de Google. Intenta de nuevo.');
+    }
+
+    $email = $gUser['email'];
+    $gName = $gUser['fullName'] !== '' ? mb_substr($gUser['fullName'], 0, 140) : 'Cliente Diloch';
+
+    $st = $pdo->prepare('SELECT * FROM users WHERE email = ? LIMIT 1');
+    $st->execute([$email]);
+    $user = $st->fetch();
+
+    if ($user) {
+        if (!(int)$user['is_active']) {
+            json_error(403, 'Esta cuenta se encuentra desactivada.');
+        }
+        $role = (string)$user['role'];
+        if ($role !== 'CUSTOMER') {
+            json_error(403, 'Las cuentas internas (Admin/Caja) deben ingresar con su correo y contraseña.');
+        }
+
+        $userId = (int)$user['id'];
+        $existingTax = trim((string)($user['tax_id'] ?? ''));
+
+        // Actualizar verificación y nombre real de Google si aún tenía nombre genérico
+        $newName = (string)$user['full_name'];
+        if (str_starts_with($newName, 'Cliente ') && $gName !== 'Cliente Diloch') {
+            $newName = $gName;
+        }
+        $pdo->prepare('UPDATE users SET full_name = ?, email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP(3)), failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
+            ->execute([$newName, $userId]);
+
+        if ($existingTax === '') {
+            $pendingToken = sign_google_pending_token([
+                'mode' => 'existing',
+                'userId' => $userId,
+                'email' => $email,
+                'fullName' => $newName,
+                'exp' => time() + 600,
+            ]);
+            json_response(200, [
+                'needsTaxId' => true,
+                'pendingToken' => $pendingToken,
+                'email' => $email,
+                'fullName' => $newName,
+            ]);
+        }
+
+        create_session_cookie($userId, true);
+        write_audit_log($userId, 'GOOGLE_LOGIN_SUCCESS', 'USER', (string)$userId, ['email' => $email], 'AUTH', "Ingresó con Google ({$email})");
+
+        json_response(200, [
+            'needsTaxId' => false,
+            'user' => [
+                'id' => $userId,
+                'email' => $email,
+                'fullName' => $newName,
+                'phone' => $user['phone'] !== null ? (string)$user['phone'] : '',
+                'taxId' => $existingTax,
+                'role' => 'CUSTOMER',
+                'branchId' => null,
+                'hasPassword' => isset($user['has_password']) ? (bool)$user['has_password'] : true,
+                'emailVerified' => true,
+                'permissions' => resolve_role_permissions('CUSTOMER'),
+            ],
+        ]);
+    }
+
+    // Cliente nuevo con Google -> pedir únicamente su Cédula/RUC
+    $pendingToken = sign_google_pending_token([
+        'mode' => 'new',
+        'email' => $email,
+        'fullName' => $gName,
+        'exp' => time() + 600,
+    ]);
+
+    json_response(200, [
+        'needsTaxId' => true,
+        'pendingToken' => $pendingToken,
+        'email' => $email,
+        'fullName' => $gName,
+    ]);
+}
+
+if ($action === 'complete_google_signup') {
+    $pendingToken = trim((string)($body['pendingToken'] ?? ''));
+    $taxId = preg_replace('/\D+/', '', trim((string)($body['taxId'] ?? ''))) ?? '';
+    $acceptedTerms = !empty($body['acceptedTerms']);
+
+    $pending = verify_google_pending_token($pendingToken);
+    if ($pending === null) {
+        json_error(400, 'La sesión de registro con Google expiró. Pulsa "Acceder con Google" nuevamente.');
+    }
+    if (!$acceptedTerms) {
+        json_error(400, 'Debes aceptar la Política de Privacidad y los Términos del Programa.');
+    }
+    if (strlen($taxId) < 10 || strlen($taxId) > 13) {
+        json_error(400, 'Ingresa tu número de Cédula o RUC válido (10 a 13 dígitos).');
+    }
+
+    $email = strtolower((string)$pending['email']);
+    $fullName = mb_substr(trim((string)($pending['fullName'] ?? ('Cliente ' . $taxId))), 0, 140);
+    if ($fullName === '') {
+        $fullName = 'Cliente ' . $taxId;
+    }
+
+    if (($pending['mode'] ?? '') === 'existing' && !empty($pending['userId'])) {
+        $userId = (int)$pending['userId'];
+        $tChk = $pdo->prepare('SELECT id FROM users WHERE tax_id = ? AND id <> ? AND role = "CUSTOMER" LIMIT 1');
+        $tChk->execute([$taxId, $userId]);
+        if ($tChk->fetch()) {
+            json_error(409, 'Esa cédula o RUC ya está registrada en otra Tarjeta Diloch.');
+        }
+
+        $pdo->prepare('UPDATE users SET tax_id = ?, email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP(3)) WHERE id = ? AND role = "CUSTOMER"')
+            ->execute([$taxId, $userId]);
+
+        create_session_cookie($userId, true);
+        write_audit_log($userId, 'GOOGLE_TAXID_COMPLETED', 'USER', (string)$userId, ['taxId' => $taxId], 'AUTH', "Completó cédula/RUC tras acceso con Google ({$email})");
+
+        json_response(200, [
+            'user' => [
+                'id' => $userId,
+                'email' => $email,
+                'fullName' => $fullName,
+                'phone' => '',
+                'taxId' => $taxId,
+                'role' => 'CUSTOMER',
+                'branchId' => null,
+                'hasPassword' => false,
+                'emailVerified' => true,
+                'permissions' => resolve_role_permissions('CUSTOMER'),
+            ],
+        ]);
+    }
+
+    // Crear nuevo cliente verificado con Google + Cédula/RUC
+    $eChk = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+    $eChk->execute([$email]);
+    if ($eChk->fetch()) {
+        json_error(409, 'Ese correo ya fue registrado. Intenta pulsar "Acceder con Google" nuevamente.');
+    }
+
+    $tChk = $pdo->prepare('SELECT id FROM users WHERE tax_id = ? AND role = "CUSTOMER" LIMIT 1');
+    $tChk->execute([$taxId]);
+    if ($tChk->fetch()) {
+        json_error(409, 'Esa cédula o RUC ya está asociada a una Tarjeta Diloch existente.');
+    }
+
+    $hash = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
+    $pdo->beginTransaction();
+    try {
+        $insU = $pdo->prepare(
+            'INSERT INTO users (email, full_name, phone, tax_id, password_hash, has_password, role, email_verified_at)
+             VALUES (?, ?, NULL, ?, ?, 0, "CUSTOMER", UTC_TIMESTAMP(3))'
+        );
+        $insU->execute([$email, $fullName, $taxId, $hash]);
+        $userId = (int)$pdo->lastInsertId();
+
+        $lastW = $pdo->query('SELECT COALESCE(MAX(id), 0) AS max_id FROM wallet_accounts FOR UPDATE')->fetch();
+        $nextNum = ((int)($lastW['max_id'] ?? 0)) + 1;
+        $accountCode = 'D' . str_pad((string)$nextNum, 3, '0', STR_PAD_LEFT);
+
+        $insW = $pdo->prepare(
+            'INSERT INTO wallet_accounts (user_id, account_code, unit_label, unit_scale, current_balance, version, status)
+             VALUES (?, ?, "PTS", 1, 0, 0, "ACTIVE")'
+        );
+        $insW->execute([$userId, $accountCode]);
+        $walletId = (int)$pdo->lastInsertId();
+
+        $pdo->commit();
+
+        create_session_cookie($userId, true);
+        write_audit_log(
+            $userId,
+            'USER_REGISTERED_GOOGLE',
+            'USER',
+            (string)$userId,
+            ['accountCode' => $accountCode, 'walletId' => $walletId, 'acceptedTerms' => true],
+            'AUTH',
+            "Registro con Google + Cédula ({$email}, {$accountCode})"
+        );
+
+        json_response(201, [
+            'user' => [
+                'id' => $userId,
+                'email' => $email,
+                'fullName' => $fullName,
+                'phone' => '',
+                'taxId' => $taxId,
+                'role' => 'CUSTOMER',
+                'branchId' => null,
+                'hasPassword' => false,
+                'emailVerified' => true,
+                'permissions' => resolve_role_permissions('CUSTOMER'),
+                'accountCode' => $accountCode,
+            ],
+        ]);
+    } catch (Throwable) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        json_error(500, 'No se pudo completar tu registro con Google.');
+    }
 }
 
 if ($action === 'register') {
