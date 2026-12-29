@@ -1335,6 +1335,11 @@
   function waUrl(customText) {
     var num = String((state.siteSettings && state.siteSettings.whatsapp_number) || "").replace(/\D+/g, "");
     if (!num) return "";
+    if (num.length === 10 && num.charAt(0) === "0") {
+      num = "593" + num.slice(1);
+    } else if (num.length === 9 && num.charAt(0) === "9") {
+      num = "593" + num;
+    }
     var msg = customText || (state.siteSettings && state.siteSettings.whatsapp_message) || "Hola Avícola Diloch, quiero hacer un pedido.";
     return "https://wa.me/" + num + "?text=" + encodeURIComponent(msg);
   }
