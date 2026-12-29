@@ -202,6 +202,54 @@ function send_diloch_email(
     return @mail($toEmail, $subject, $htmlBody, $headers);
 }
 
+/**
+ * Aplica de forma segura e idempotente (sin DROP/TRUNCATE) la migración 004
+ * de verificación de correo y registro rápido si todavía no existe en MySQL.
+ * Debe ejecutarse siempre FUERA de transacciones activas.
+ */
+function ensure_email_auth_schema(PDO $pdo): bool
+{
+    static $ready = null;
+    if ($ready !== null) {
+        return $ready;
+    }
+
+    try {
+        $hasEv = (bool)$pdo->query("SHOW COLUMNS FROM `users` LIKE 'email_verified_at'")->fetch();
+        if (!$hasEv) {
+            $pdo->exec('ALTER TABLE `users` ADD COLUMN `email_verified_at` DATETIME(3) NULL AFTER `is_active`');
+            $pdo->exec('UPDATE `users` SET `email_verified_at` = COALESCE(`created_at`, UTC_TIMESTAMP(3)) WHERE `email_verified_at` IS NULL');
+        }
+        $hasPw = (bool)$pdo->query("SHOW COLUMNS FROM `users` LIKE 'has_password'")->fetch();
+        if (!$hasPw) {
+            $pdo->exec('ALTER TABLE `users` ADD COLUMN `has_password` TINYINT(1) NOT NULL DEFAULT 1 AFTER `password_hash`');
+        }
+        $hasTbl = (bool)$pdo->query("SHOW TABLES LIKE 'email_auth_tokens'")->fetch();
+        if (!$hasTbl) {
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS `email_auth_tokens` (
+                  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                  `user_id` BIGINT UNSIGNED NOT NULL,
+                  `purpose` ENUM('VERIFY_EMAIL', 'MAGIC_LOGIN') NOT NULL DEFAULT 'VERIFY_EMAIL',
+                  `token_hash` VARCHAR(64) NOT NULL,
+                  `expires_at` DATETIME(3) NOT NULL,
+                  `used_at` DATETIME(3) NULL,
+                  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+                  PRIMARY KEY (`id`),
+                  UNIQUE KEY `uq_email_auth_token_hash` (`token_hash`),
+                  KEY `idx_email_auth_user_purpose` (`user_id`, `purpose`, `expires_at`),
+                  CONSTRAINT `fk_email_auth_user_id`
+                    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+        }
+        $ready = true;
+    } catch (Throwable) {
+        $ready = false;
+    }
+    return $ready;
+}
+
 function default_site_settings(): array
 {
     return [

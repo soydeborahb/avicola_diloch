@@ -5,13 +5,16 @@ require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/_google_wallet.php';
 
 try {
-    db()->query('SELECT 1');
+    $pdo = db();
+    $pdo->query('SELECT 1');
+    $emailAuthReady = ensure_email_auth_schema($pdo);
     $cfg = load_config();
     $hasIssuer = trim((string)($cfg['google_wallet_issuer_id'] ?? '')) !== '';
     $hasKey = gw_find_key_file($cfg) !== null;
     json_response(200, [
         'status' => 'ok',
         'database' => 'connected',
+        'emailVerificationReady' => $emailAuthReady,
         'googleWallet' => [
             'configured' => gw_is_configured(),
             'hasIssuerId' => $hasIssuer,

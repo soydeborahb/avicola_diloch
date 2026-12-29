@@ -23,6 +23,10 @@ if ($method !== 'POST') {
 
 $body = read_json_body();
 
+if (in_array($action, ['register', 'verify_email', 'resend_verification', 'magic_link', 'login'], true)) {
+    ensure_email_auth_schema($pdo);
+}
+
 if ($action === 'register') {
     $fullName = trim((string)($body['fullName'] ?? ''));
     $phone = trim((string)($body['phone'] ?? ''));
