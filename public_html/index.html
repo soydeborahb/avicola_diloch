@@ -31,7 +31,7 @@
   <link rel="stylesheet" href="css/styles.css?v=25">
   <script>try{var _t=localStorage.getItem("diloch_theme");if(_t==="dark"||_t==="light"){document.documentElement.dataset.theme=_t;}}catch(e){}</script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=38" defer></script>
+  <script src="js/app.js?v=39" defer></script>
 </head>
 <body>
 
@@ -518,7 +518,6 @@
       <a href="#mis-ubicaciones" data-p="mis-ubicaciones">📍 Ubicaciones</a>
       <a href="#perfil" data-p="perfil">✏️ Mi perfil</a>
       <a href="#ajustes" data-p="ajustes">⚙️ Configuración</a>
-      <a href="#soporte" data-p="soporte">💬 Soporte</a>
       <a class="out" href="#salir">🚪 Cerrar sesión</a>
     </aside>
 
@@ -705,13 +704,13 @@
                   <span class="legal-row-chev" aria-hidden="true">›</span>
                 </button>
 
-                <a class="legal-row" href="#soporte">
+                <button type="button" class="legal-row" data-legal="soporte">
                   <span class="legal-row-ic" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><path d="m4.93 4.93 4.24 4.24m5.66 5.66 4.24 4.24m0-14.14-4.24 4.24m-5.66 5.66-4.24 4.24"/></svg>
                   </span>
                   <span class="legal-row-txt">Guía de Ayuda y Soporte</span>
                   <span class="legal-row-chev" aria-hidden="true">›</span>
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -734,19 +733,6 @@
             <input id="s1" type="password" minlength="6" required autocomplete="new-password">
             <div class="row"><button class="btn red" type="submit" id="passSaveBtn">Actualizar contraseña</button></div>
           </form>
-        </div>
-      </section>
-
-      <section class="pane" id="p-soporte">
-        <h1>Soporte y Pedidos</h1>
-        <div id="faqList">
-          <details><summary>¿Cómo gano puntos?</summary><p>Con cada compra de $10 o más sumas 1 punto. Muestra tu QR en caja.</p></details>
-          <details><summary>¿Qué pasa al llegar a 10 puntos?</summary><p>Tu tarjeta queda completa y puedes elegir y canjear tu premio en cualquier local.</p></details>
-          <details><summary>No me sumaron un punto</summary><p>Escríbenos con la fecha y el local de tu compra y lo revisamos.</p></details>
-        </div>
-        <div class="row">
-          <a class="btn wa-btn" id="supportWaBtn" href="#" target="_blank" rel="noopener noreferrer" hidden>💬 Escribir por WhatsApp</a>
-          <a class="btn red" id="supportMailBtn" href="mailto:soporte@avicoladiloch.com">✉️ Escribir a soporte</a>
         </div>
       </section>
     </main>
@@ -1443,7 +1429,18 @@
       <p><b>Uso de la plataforma:</b> El acceso a tu cuenta, tarjeta digital y código QR es personal e intransferible. Te recomendamos mantener tu contraseña segura y cerrar sesión en dispositivos compartidos.</p>
       <p><b>Disponibilidad y precios:</b> Las promociones y horarios publicados corresponden a nuestras sucursales en Guayaquil y pueden variar según disponibilidad diaria de producto fresco en cada local.</p>
       <p><b>Propiedad intelectual:</b> El nombre comercial, logotipo, diseño y material gráfico de Avícola Diloch pertenecen a sus respectivos titulares y no pueden reproducirse con fines comerciales sin autorización.</p>
-      <p><b>Contacto oficial:</b> Para cualquier consulta legal o de soporte puedes comunicarte mediante nuestra sección <b>Soporte y Pedidos</b> o por WhatsApp oficial.</p>
+      <p><b>Contacto oficial:</b> Para cualquier consulta legal o de soporte puedes comunicarte mediante nuestra sección <b>Guía de Ayuda y Soporte</b> o por WhatsApp oficial.</p>
+    </div>
+    <div class="legal-body" id="legal-soporte" hidden>
+      <div id="faqList">
+        <details><summary>¿Cómo gano puntos?</summary><p>Con cada compra de $10 o más sumas 1 punto. Muestra tu QR en caja o da tu Cédula/RUC en tu factura electrónica.</p></details>
+        <details><summary>¿Qué pasa al llegar a 10 puntos?</summary><p>Tu tarjeta queda completa y puedes elegir y canjear tu premio gratis en cualquier local.</p></details>
+        <details><summary>No me sumaron un punto</summary><p>Escríbenos con la fecha y el local de tu compra y lo revisamos al instante.</p></details>
+      </div>
+      <div class="row" style="margin-top:16px">
+        <a class="btn wa-btn" id="supportWaBtn" href="#" target="_blank" rel="noopener noreferrer" hidden>💬 Escribir por WhatsApp</a>
+        <a class="btn red" id="supportMailBtn" href="mailto:soporte@avicoladiloch.com">✉️ Escribir a soporte</a>
+      </div>
     </div>
   </div>
 </div>

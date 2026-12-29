@@ -33,7 +33,7 @@
     ["reconciliar.ejecutar", "Ejecutar conciliación de wallet"]
   ];
 
-  var PANES = ["panel", "tarjeta", "mis-ubicaciones", "perfil", "ajustes", "soporte"];
+  var PANES = ["panel", "tarjeta", "mis-ubicaciones", "perfil", "ajustes"];
   var ADM = ["admin", "caja", "clientes", "premios", "sitio", "contabilidad", "roles", "auditoria", "qr-registro"];
   var PUB = ["inicio", "ubicaciones", "ingresar", "registro", "recuperar", "restablecer", "verificar", "completar-cedula", "revisa-correo"];
   var DEMO_STORAGE_KEY = "diloch_local_preview_v3";
@@ -1866,16 +1866,18 @@
   function openLegalModal(tab) {
     var modal = $("#legalModal");
     if (!modal) return;
-    var active = (tab === "terminos" || tab === "aviso") ? tab : "privacidad";
+    var active = (tab === "terminos" || tab === "aviso" || tab === "soporte") ? tab : "privacidad";
     var titles = {
       privacidad: "Políticas de Privacidad",
       terminos: "Términos y Condiciones",
-      aviso: "Aviso Legal y Responsabilidad"
+      aviso: "Aviso Legal y Responsabilidad",
+      soporte: "Guía de Ayuda y Soporte"
     };
     if ($("#legalTitle")) $("#legalTitle").textContent = titles[active] || "Políticas de Privacidad";
     if ($("#legal-privacidad")) $("#legal-privacidad").hidden = active !== "privacidad";
     if ($("#legal-terminos")) $("#legal-terminos").hidden = active !== "terminos";
     if ($("#legal-aviso")) $("#legal-aviso").hidden = active !== "aviso";
+    if ($("#legal-soporte")) $("#legal-soporte").hidden = active !== "soporte";
     modal.hidden = false;
   }
 
@@ -2748,6 +2750,11 @@
     capturePendingCliente();
     syncPublicNavs();
     var rawHash = (location.hash || "#inicio").slice(1).split("?")[0];
+    if (rawHash === "soporte" && state.user && state.user.role === "CUSTOMER") {
+      location.hash = "perfil";
+      setTimeout(function () { openLegalModal("soporte"); }, 60);
+      return;
+    }
     var wantsPromosScroll = rawHash === "promociones" || rawHash === "promos" || rawHash === "promosHome";
     var h = wantsPromosScroll ? "inicio" : rawHash;
     if (h === "salir") {
