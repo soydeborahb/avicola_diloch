@@ -1491,28 +1491,30 @@
       });
       state.googleInitDone = true;
     }
-    ["googleSignInLogin", "googleSignInReg"].forEach(function (slotId) {
-      var el = $("#" + slotId);
+    [
+      ["googleSignInLogin", "googleFallbackLogin"],
+      ["googleSignInReg", "googleFallbackReg"]
+    ].forEach(function (pair) {
+      var el = $("#" + pair[0]);
+      var fb = $("#" + pair[1]);
       if (!el || el.dataset.rendered === "1") return;
       el.innerHTML = "";
       window.google.accounts.id.renderButton(el, {
         type: "standard",
         theme: "outline",
         size: "large",
-        shape: "pill",
+        shape: "rectangular",
         text: "continue_with",
         locale: "es",
-        width: 320
+        width: 340
       });
       el.dataset.rendered = "1";
+      if (fb) fb.style.display = "none";
     });
   }
 
   function initGoogleSignIn() {
     if (!state.googleClientId) return;
-    if ($("#googleLoginBlock")) $("#googleLoginBlock").hidden = false;
-    if ($("#googleRegBlock")) $("#googleRegBlock").hidden = false;
-
     if (window.google && window.google.accounts && window.google.accounts.id) {
       renderGoogleSignInButtons();
       return;
@@ -2534,6 +2536,16 @@
       return;
     }
 
+    var pwdToggle = e.target.closest("[data-toggle-pwd]");
+    if (pwdToggle) {
+      var pInput = $("#" + pwdToggle.dataset.togglePwd);
+      if (pInput) {
+        pInput.type = pInput.type === "password" ? "text" : "password";
+        pwdToggle.textContent = pInput.type === "password" ? "👁" : "🙈";
+      }
+      return;
+    }
+
     var legalTrigger = e.target.closest("[data-legal]");
     if (legalTrigger) {
       e.preventDefault();
@@ -2577,6 +2589,12 @@
 
     if (act === "view") {
       renderClientDetail(val);
+    } else if (act === "google-prompt") {
+      if (state.googleClientId && window.google && window.google.accounts && window.google.accounts.id) {
+        window.google.accounts.id.prompt();
+      } else {
+        toast("Falta agregar tu google_oauth_client_id en api/config.php para activar Google.");
+      }
     } else if (act === "magic-login") {
       var mEmail = $("#l1") ? $("#l1").value.trim() : "";
       if (!mEmail || mEmail.indexOf("@") < 1) {
