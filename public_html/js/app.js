@@ -2348,12 +2348,12 @@
     if (homeNav) {
       homeNav.innerHTML = state.user
         ? '<a href="#ubicaciones">Ubicaciones</a><a class="cta" href="' + panelHref + '">' + panelLabel + '</a><a href="#salir">Salir</a>'
-        : '<a href="#ubicaciones">Ubicaciones</a><a href="#ingresar">Ingresar</a><a class="cta" href="#registro">Crear cuenta</a>';
+        : '<a href="#ubicaciones">Ubicaciones</a><a class="cta" href="#ingresar">Iniciar sesión</a>';
     }
     if (locNav) {
       locNav.innerHTML = state.user
         ? '<a href="#inicio">Inicio</a><a class="cta" href="' + panelHref + '">' + panelLabel + '</a><a href="#salir">Salir</a>'
-        : '<a href="#inicio">Inicio</a><a href="#ingresar">Ingresar</a><a class="cta" href="#registro">Crear cuenta</a>';
+        : '<a href="#inicio">Inicio</a><a class="cta" href="#ingresar">Iniciar sesión</a>';
     }
   }
 
