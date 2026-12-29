@@ -1455,13 +1455,18 @@
     updateWhatsAppFloatVisibility(ADM.indexOf(hashNow) > -1);
   }
 
-  function handleGoogleCredential(response) {
-    if (!response || !response.credential || state.busy) return;
+  var EYE_OPEN_SVG = '<svg class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var EYE_CLOSED_SVG = '<svg class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C5.5 20 2 12 2 12a21.8 21.8 0 0 1 5.06-6.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 8 10 8a21.8 21.8 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+
+  var googleTokenClient = null;
+
+  function submitGoogleAuthPayload(payload) {
+    if (state.busy) return;
     state.busy = true;
     toast("Verificando tu cuenta de Google...");
     api("api/auth.php?action=google_login", {
       method: "POST",
-      body: JSON.stringify({ credential: response.credential })
+      body: JSON.stringify(payload)
     }).then(function (d) {
       if (d.needsTaxId && d.pendingToken) {
         state.pendingGoogle = d;
@@ -1482,42 +1487,26 @@
   }
 
   function renderGoogleSignInButtons() {
-    if (!state.googleClientId || !window.google || !window.google.accounts || !window.google.accounts.id) return;
-    if (!state.googleInitDone) {
-      window.google.accounts.id.initialize({
+    if (!state.googleClientId || !window.google || !window.google.accounts || !window.google.accounts.oauth2) return;
+    if (!googleTokenClient) {
+      googleTokenClient = window.google.accounts.oauth2.initTokenClient({
         client_id: state.googleClientId,
-        callback: handleGoogleCredential,
-        ux_mode: "popup"
+        scope: "openid email profile",
+        callback: function (resp) {
+          if (resp && resp.access_token) {
+            submitGoogleAuthPayload({ accessToken: resp.access_token });
+          } else if (resp && resp.error && resp.error !== "popup_closed_by_user") {
+            toast("No se pudo completar el acceso con Google.");
+          }
+        }
       });
       state.googleInitDone = true;
     }
-    [
-      ["googleSignInLogin", "googleFallbackLogin"],
-      ["googleSignInReg", "googleFallbackReg"]
-    ].forEach(function (pair) {
-      var el = $("#" + pair[0]);
-      var fb = $("#" + pair[1]);
-      if (!el || el.dataset.rendered === "1") return;
-      el.innerHTML = "";
-      var btnW = Math.min(340, (el.parentElement && el.parentElement.offsetWidth) || 340);
-      if (btnW < 240) btnW = 300;
-      window.google.accounts.id.renderButton(el, {
-        type: "standard",
-        theme: "outline",
-        size: "large",
-        shape: "rectangular",
-        text: "continue_with",
-        locale: "es",
-        width: btnW
-      });
-      el.dataset.rendered = "1";
-      if (fb) fb.style.display = "none";
-    });
   }
 
   function initGoogleSignIn() {
     if (!state.googleClientId) return;
-    if (window.google && window.google.accounts && window.google.accounts.id) {
+    if (window.google && window.google.accounts && window.google.accounts.oauth2) {
       renderGoogleSignInButtons();
       return;
     }
@@ -2542,8 +2531,9 @@
     if (pwdToggle) {
       var pInput = $("#" + pwdToggle.dataset.togglePwd);
       if (pInput) {
-        pInput.type = pInput.type === "password" ? "text" : "password";
-        pwdToggle.textContent = pInput.type === "password" ? "👁" : "🙈";
+        var show = pInput.type === "password";
+        pInput.type = show ? "text" : "password";
+        pwdToggle.innerHTML = show ? EYE_OPEN_SVG : EYE_CLOSED_SVG;
       }
       return;
     }
@@ -2591,11 +2581,16 @@
 
     if (act === "view") {
       renderClientDetail(val);
-    } else if (act === "google-prompt") {
-      if (state.googleClientId && window.google && window.google.accounts && window.google.accounts.id) {
-        window.google.accounts.id.prompt();
+    } else if (act === "google-oauth" || act === "google-prompt") {
+      if (!state.googleClientId) {
+        toast("El acceso con Google aún no está configurado en el servidor.");
+        return;
+      }
+      renderGoogleSignInButtons();
+      if (googleTokenClient) {
+        googleTokenClient.requestAccessToken({ prompt: "select_account" });
       } else {
-        toast("Falta agregar tu google_oauth_client_id en api/config.php para activar Google.");
+        toast("Cargando Google… intenta de nuevo en un segundo.");
       }
     } else if (act === "magic-login") {
       var mEmail = $("#l1") ? $("#l1").value.trim() : "";

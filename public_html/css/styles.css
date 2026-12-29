@@ -977,11 +977,14 @@ summary { font-weight: 800; cursor: pointer; }
   background: transparent;
   color: var(--mute);
   cursor: pointer;
-  font-size: 1rem;
-  padding: 4px 6px;
+  padding: 5px;
   border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .ic-toggle:hover { color: var(--ink); }
+.ic-toggle .eye-svg { width: 19px; height: 19px; display: block; }
 
 .auth-meta {
   display: flex;

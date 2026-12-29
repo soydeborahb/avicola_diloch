@@ -106,6 +106,74 @@ function verify_google_id_token(string $idToken, string $expectedClientId): ?arr
     ];
 }
 
+function verify_google_access_token(string $accessToken, string $expectedClientId): ?array
+{
+    if ($accessToken === '' || $expectedClientId === '' || !function_exists('curl_init')) {
+        return null;
+    }
+
+    // 1) Verificar que el access_token pertenezca exactamente a nuestro OAuth Client ID
+    $ch = curl_init('https://oauth2.googleapis.com/tokeninfo?access_token=' . rawurlencode($accessToken));
+    if ($ch === false) {
+        return null;
+    }
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 8,
+        CURLOPT_CONNECTTIMEOUT => 4,
+    ]);
+    $resp = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($status !== 200 || !is_string($resp)) {
+        return null;
+    }
+    $info = json_decode($resp, true);
+    if (!is_array($info)) {
+        return null;
+    }
+    $aud = (string)($info['aud'] ?? ($info['azp'] ?? ''));
+    $exp = (int)($info['exp'] ?? 0);
+    if ($aud !== $expectedClientId || ($exp > 0 && $exp <= time())) {
+        return null;
+    }
+
+    // 2) Obtener correo verificado y nombre real del usuario desde Google UserInfo
+    $ch2 = curl_init('https://www.googleapis.com/oauth2/v3/userinfo');
+    if ($ch2 === false) {
+        return null;
+    }
+    curl_setopt_array($ch2, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 8,
+        CURLOPT_CONNECTTIMEOUT => 4,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $accessToken],
+    ]);
+    $uResp = curl_exec($ch2);
+    $uStatus = (int)curl_getinfo($ch2, CURLINFO_HTTP_CODE);
+    curl_close($ch2);
+
+    if ($uStatus !== 200 || !is_string($uResp)) {
+        return null;
+    }
+    $uData = json_decode($uResp, true);
+    if (!is_array($uData)) {
+        return null;
+    }
+
+    $email = strtolower(trim((string)($uData['email'] ?? '')));
+    $emailVerified = ($uData['email_verified'] ?? false) === true || ($uData['email_verified'] ?? '') === 'true';
+    if (!$emailVerified || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return null;
+    }
+
+    return [
+        'email' => $email,
+        'fullName' => trim((string)($uData['name'] ?? '')),
+    ];
+}
+
 if ($action === 'google_login') {
     $cfg = load_config();
     $googleClientId = trim((string)($cfg['google_oauth_client_id'] ?? ''));
@@ -114,7 +182,10 @@ if ($action === 'google_login') {
     }
 
     $credential = trim((string)($body['credential'] ?? ''));
-    $gUser = verify_google_id_token($credential, $googleClientId);
+    $accessToken = trim((string)($body['accessToken'] ?? ''));
+    $gUser = $accessToken !== ''
+        ? verify_google_access_token($accessToken, $googleClientId)
+        : verify_google_id_token($credential, $googleClientId);
     if ($gUser === null) {
         json_error(401, 'No se pudo validar tu cuenta de Google. Intenta de nuevo.');
     }

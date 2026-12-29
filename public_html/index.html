@@ -28,9 +28,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=16">
+  <link rel="stylesheet" href="css/styles.css?v=17">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=24" defer></script>
+  <script src="js/app.js?v=25" defer></script>
 </head>
 <body>
 
@@ -156,8 +156,8 @@
           <img src="images/logo-diloch.jpg" alt="Avícola Diloch" width="34" height="34">
           <span>Avícola Diloch</span>
         </a>
-        <div class="auth-kicker">BIENVENIDO DE NUEVO</div>
-        <h2 class="auth-brand-title">Avícola Diloch</h2>
+        <div class="auth-kicker">TARJETA DILOCH</div>
+        <h2 class="auth-brand-title">Bienvenido de nuevo</h2>
         <p class="auth-brand-sub">Inicia sesión para ver tus sellos, tu código QR y canjear tus premios en cualquiera de nuestros locales.</p>
         <div class="auth-brand-art">
           <img src="images/logo-diloch.jpg" alt="Logo Avícola Diloch" width="112" height="112">
@@ -180,7 +180,9 @@
         <div class="input-icon">
           <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
           <input id="l2" type="password" required autocomplete="current-password" placeholder="Contraseña" aria-label="Contraseña">
-          <button type="button" class="ic-toggle" data-toggle-pwd="l2" aria-label="Mostrar u ocultar contraseña" title="Mostrar/ocultar">👁</button>
+          <button type="button" class="ic-toggle" data-toggle-pwd="l2" aria-label="Mostrar u ocultar contraseña" title="Mostrar u ocultar">
+            <svg class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C5.5 20 2 12 2 12a21.8 21.8 0 0 1 5.06-6.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 8 10 8a21.8 21.8 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+          </button>
         </div>
 
         <div class="auth-meta">
@@ -199,8 +201,7 @@
         <div class="auth-divider"><span>O INICIA SESIÓN CON</span></div>
 
         <div class="google-auth-wrap" id="googleLoginWrap">
-          <div class="google-btn-slot" id="googleSignInLogin"></div>
-          <button type="button" class="auth-google-btn" id="googleFallbackLogin" data-act="google-prompt">
+          <button type="button" class="auth-google-btn" id="googleBtnLogin" data-act="google-oauth">
             <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59a14.5 14.5 0 0 1 0-9.18l-7.98-6.19a24.0 24.0 0 0 0 0 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
             <span>Google</span>
           </button>
@@ -227,8 +228,8 @@
           <img src="images/logo-diloch.jpg" alt="Avícola Diloch" width="34" height="34">
           <span>Avícola Diloch</span>
         </a>
-        <div class="auth-kicker">TARJETA DE FIDELIZACIÓN</div>
-        <h2 class="auth-brand-title">Avícola Diloch</h2>
+        <div class="auth-kicker">ÚNETE GRATIS</div>
+        <h2 class="auth-brand-title">Tarjeta Diloch</h2>
         <p class="auth-brand-sub">Crea tu tarjeta digital gratis y empieza a sumar sellos con cada compra desde $10 en nuestros locales.</p>
         <div class="auth-brand-art">
           <img src="images/logo-diloch.jpg" alt="Logo Avícola Diloch" width="112" height="112">
@@ -266,7 +267,9 @@
         <div class="input-icon">
           <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
           <input id="r4" type="password" minlength="6" maxlength="128" placeholder="Contraseña (mín. 6 caracteres)" aria-label="Contraseña" required autocomplete="new-password">
-          <button type="button" class="ic-toggle" data-toggle-pwd="r4" aria-label="Mostrar u ocultar contraseña" title="Mostrar/ocultar">👁</button>
+          <button type="button" class="ic-toggle" data-toggle-pwd="r4" aria-label="Mostrar u ocultar contraseña" title="Mostrar u ocultar">
+            <svg class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C5.5 20 2 12 2 12a21.8 21.8 0 0 1 5.06-6.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 8 10 8a21.8 21.8 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+          </button>
         </div>
 
         <label class="check-inline legal-check" style="margin:6px 0 14px">
@@ -285,8 +288,7 @@
         <div class="auth-divider"><span>O REGÍSTRATE CON</span></div>
 
         <div class="google-auth-wrap" id="googleRegWrap">
-          <div class="google-btn-slot" id="googleSignInReg"></div>
-          <button type="button" class="auth-google-btn" id="googleFallbackReg" data-act="google-prompt">
+          <button type="button" class="auth-google-btn" id="googleBtnReg" data-act="google-oauth">
             <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59a14.5 14.5 0 0 1 0-9.18l-7.98-6.19a24.0 24.0 0 0 0 0 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
             <span>Google</span>
           </button>
@@ -308,8 +310,8 @@
           <img src="images/logo-diloch.jpg" alt="Avícola Diloch" width="34" height="34">
           <span>Avícola Diloch</span>
         </a>
-        <div class="auth-kicker">ÚLTIMO PASO</div>
-        <h2 class="auth-brand-title">Avícola Diloch</h2>
+        <div class="auth-kicker">TARJETA DILOCH</div>
+        <h2 class="auth-brand-title">¡Último paso!</h2>
         <p class="auth-brand-sub">Tu cuenta de Google ya fue verificada. Solo necesitamos tu cédula o RUC para vincular automáticamente tus facturas del SRI.</p>
         <div class="auth-brand-art">
           <img src="images/logo-diloch.jpg" alt="Logo Avícola Diloch" width="112" height="112">
@@ -369,7 +371,7 @@
           <span>Avícola Diloch</span>
         </a>
         <div class="auth-kicker">SOPORTE DE CUENTA</div>
-        <h2 class="auth-brand-title">Avícola Diloch</h2>
+        <h2 class="auth-brand-title">Recupera tu acceso</h2>
         <p class="auth-brand-sub">¿Olvidaste tu contraseña? Te enviaremos un enlace seguro a tu correo para crear una nueva en segundos.</p>
         <div class="auth-brand-art">
           <img src="images/logo-diloch.jpg" alt="Logo Avícola Diloch" width="112" height="112">
@@ -407,8 +409,8 @@
           <img src="images/logo-diloch.jpg" alt="Avícola Diloch" width="34" height="34">
           <span>Avícola Diloch</span>
         </a>
-        <div class="auth-kicker">NUEVA CLAVE</div>
-        <h2 class="auth-brand-title">Avícola Diloch</h2>
+        <div class="auth-kicker">SEGURIDAD</div>
+        <h2 class="auth-brand-title">Nueva contraseña</h2>
         <p class="auth-brand-sub">Crea una contraseña nueva de al menos 6 caracteres para volver a acceder a tu Tarjeta Diloch.</p>
         <div class="auth-brand-art">
           <img src="images/logo-diloch.jpg" alt="Logo Avícola Diloch" width="112" height="112">
@@ -427,13 +429,17 @@
         <div class="input-icon">
           <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
           <input id="rs1" type="password" minlength="6" maxlength="128" required autocomplete="new-password" placeholder="Nueva contraseña (mín. 6 caracteres)" aria-label="Nueva contraseña">
-          <button type="button" class="ic-toggle" data-toggle-pwd="rs1" aria-label="Mostrar u ocultar contraseña">👁</button>
+          <button type="button" class="ic-toggle" data-toggle-pwd="rs1" aria-label="Mostrar u ocultar contraseña">
+            <svg class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C5.5 20 2 12 2 12a21.8 21.8 0 0 1 5.06-6.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 8 10 8a21.8 21.8 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+          </button>
         </div>
 
         <div class="input-icon">
           <svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
           <input id="rs2" type="password" minlength="6" maxlength="128" required autocomplete="new-password" placeholder="Confirmar nueva contraseña" aria-label="Confirmar nueva contraseña">
-          <button type="button" class="ic-toggle" data-toggle-pwd="rs2" aria-label="Mostrar u ocultar contraseña">👁</button>
+          <button type="button" class="ic-toggle" data-toggle-pwd="rs2" aria-label="Mostrar u ocultar contraseña">
+            <svg class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C5.5 20 2 12 2 12a21.8 21.8 0 0 1 5.06-6.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 8 10 8a21.8 21.8 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+          </button>
         </div>
 
         <button class="auth-submit" type="submit">Guardar nueva contraseña</button>
