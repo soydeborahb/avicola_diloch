@@ -36,13 +36,13 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { scroll-padding-top: env(safe-area-inset-top, 0px); overflow-x: hidden; }
+html { scroll-padding-top: env(safe-area-inset-top, 0px); overflow-x: clip; }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
   font: 400 17px/1.5 "Nunito Sans", system-ui, sans-serif;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 h1, h2, h3 {
@@ -261,7 +261,12 @@ hr.sep { border: 0; border-top: 2px dashed var(--line); margin: 20px 0; }
   cursor: pointer;
   flex: none;
 }
-.app { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
+.app {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  min-height: 100vh;
+  background: linear-gradient(to right, var(--red) 260px, transparent 260px);
+}
 .side {
   background: var(--red);
   color: #fff;
@@ -272,6 +277,7 @@ hr.sep { border: 0; border-top: 2px dashed var(--line); margin: 20px 0; }
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
 }
 .side .logo { margin: 0 8px 14px; }
@@ -1221,7 +1227,7 @@ summary { font-weight: 800; cursor: pointer; }
   }
   .mob-backdrop[hidden] { display: none !important; }
 
-  .app { grid-template-columns: 1fr; min-height: calc(100vh - 58px); }
+  .app { grid-template-columns: 1fr; min-height: calc(100vh - 58px); background: none; }
   .side {
     position: fixed;
     top: 0;
