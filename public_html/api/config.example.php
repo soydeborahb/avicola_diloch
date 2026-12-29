@@ -11,6 +11,13 @@ return [
     'app_url' => 'https://avicoladilochec.com',
     'mail_from' => 'no-reply@avicoladilochec.com',
 
+    // Envío real de correos por SMTP (Hostinger: smtp.hostinger.com:465 SSL, o Gmail: smtp.gmail.com:465 SSL)
+    'smtp_host' => '',
+    'smtp_port' => 465,
+    'smtp_encryption' => 'ssl',
+    'smtp_user' => '',
+    'smtp_pass' => '',
+
     'db_host' => 'localhost',
     'db_port' => 3306,
     'db_name' => 'u123456789_avicola_wallet',

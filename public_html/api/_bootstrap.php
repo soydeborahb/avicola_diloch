@@ -151,6 +151,135 @@ function app_base_url(): string
     return $appUrl;
 }
 
+function diloch_smtp_is_configured(): bool
+{
+    $cfg = load_config();
+    return trim((string)($cfg['smtp_host'] ?? '')) !== ''
+        && trim((string)($cfg['smtp_user'] ?? '')) !== ''
+        && trim((string)($cfg['smtp_pass'] ?? '')) !== '';
+}
+
+function diloch_smtp_read($fp): string
+{
+    $data = '';
+    while (!feof($fp)) {
+        $line = fgets($fp, 515);
+        if ($line === false) {
+            break;
+        }
+        $data .= $line;
+        if (strlen($line) < 4 || $line[3] === ' ') {
+            break;
+        }
+    }
+    return $data;
+}
+
+function diloch_smtp_cmd($fp, string $cmd, array $expectedCodes): bool
+{
+    fwrite($fp, $cmd . "\r\n");
+    $resp = diloch_smtp_read($fp);
+    $code = (int)substr(trim($resp), 0, 3);
+    return in_array($code, $expectedCodes, true);
+}
+
+function diloch_send_smtp_mail(
+    array $cfg,
+    string $fromEmail,
+    string $replyTo,
+    string $toEmail,
+    string $subjectEncoded,
+    string $htmlBody
+): bool {
+    $host = trim((string)($cfg['smtp_host'] ?? ''));
+    $port = (int)($cfg['smtp_port'] ?? 465);
+    $user = trim((string)($cfg['smtp_user'] ?? ''));
+    $pass = (string)($cfg['smtp_pass'] ?? '');
+    $enc = strtolower(trim((string)($cfg['smtp_encryption'] ?? ($port === 465 ? 'ssl' : 'tls'))));
+
+    if ($host === '' || $user === '' || $pass === '') {
+        return false;
+    }
+
+    $remote = ($enc === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
+    $ctx = stream_context_create([
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'allow_self_signed' => false,
+        ],
+    ]);
+    $fp = @stream_socket_client($remote, $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $ctx);
+    if (!is_resource($fp)) {
+        return false;
+    }
+    stream_set_timeout($fp, 10);
+
+    try {
+        $greet = diloch_smtp_read($fp);
+        if ((int)substr(trim($greet), 0, 3) !== 220) {
+            return false;
+        }
+        $ehloHost = preg_replace('/[^a-zA-Z0-9.-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'avicoladilochec.com')) ?: 'avicoladilochec.com';
+        if (!diloch_smtp_cmd($fp, 'EHLO ' . $ehloHost, [250])) {
+            return false;
+        }
+        if ($enc === 'tls') {
+            if (!diloch_smtp_cmd($fp, 'STARTTLS', [220])) {
+                return false;
+            }
+            $crypto = @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT);
+            if ($crypto !== true) {
+                return false;
+            }
+            if (!diloch_smtp_cmd($fp, 'EHLO ' . $ehloHost, [250])) {
+                return false;
+            }
+        }
+        if (!diloch_smtp_cmd($fp, 'AUTH LOGIN', [334])) {
+            return false;
+        }
+        if (!diloch_smtp_cmd($fp, base64_encode($user), [334])) {
+            return false;
+        }
+        if (!diloch_smtp_cmd($fp, base64_encode($pass), [235])) {
+            return false;
+        }
+
+        $envelopeFrom = filter_var($user, FILTER_VALIDATE_EMAIL) ? $user : $fromEmail;
+        if (!diloch_smtp_cmd($fp, 'MAIL FROM:<' . $envelopeFrom . '>', [250])) {
+            return false;
+        }
+        if (!diloch_smtp_cmd($fp, 'RCPT TO:<' . $toEmail . '>', [250, 251])) {
+            return false;
+        }
+        if (!diloch_smtp_cmd($fp, 'DATA', [354])) {
+            return false;
+        }
+
+        $msgId = '<' . bin2hex(random_bytes(12)) . '@' . $ehloHost . '>';
+        $rawHeaders = "Date: " . gmdate('r') . "\r\n"
+            . "Message-ID: {$msgId}\r\n"
+            . "From: Avicola Diloch <{$envelopeFrom}>\r\n"
+            . "Reply-To: {$replyTo}\r\n"
+            . "To: <{$toEmail}>\r\n"
+            . "Subject: {$subjectEncoded}\r\n"
+            . "MIME-Version: 1.0\r\n"
+            . "Content-Type: text/html; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: base64\r\n";
+
+        $encodedBody = rtrim(chunk_split(base64_encode($htmlBody), 76, "\r\n"));
+        $payload = $rawHeaders . "\r\n" . $encodedBody . "\r\n.";
+        if (!diloch_smtp_cmd($fp, $payload, [250])) {
+            return false;
+        }
+        @fwrite($fp, "QUIT\r\n");
+        return true;
+    } finally {
+        @fclose($fp);
+    }
+}
+
 function send_diloch_email(
     PDO $pdo,
     string $toEmail,
@@ -193,6 +322,14 @@ function send_diloch_email(
         . '<p style="font-size:13px;color:#7A5A52;margin-top:18px;">' . $safeFooter . '</p>'
         . '</div></div></body></html>';
 
+    // 1) Envío autenticado por SMTP (Hostinger SMTP o Gmail App Password) — entrega garantizada
+    if (diloch_smtp_is_configured()) {
+        if (diloch_send_smtp_mail($cfg, $mailFrom, $replyTo, $toEmail, $subject, $htmlBody)) {
+            return true;
+        }
+    }
+
+    // 2) Respaldo con PHP mail() si no hay SMTP configurado
     $headers = "MIME-Version: 1.0\r\n"
         . "Content-Type: text/html; charset=UTF-8\r\n"
         . "From: Avicola Diloch <{$mailFrom}>\r\n"

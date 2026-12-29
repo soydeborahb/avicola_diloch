@@ -1538,18 +1538,9 @@
 
   var googleTokenClient = null;
 
-  function showCheckEmailScreen(email, infoText) {
+  function showCheckEmailScreen(email) {
     state.lastVerifyEmail = String(email || "").trim();
     if ($("#checkEmailAddr")) $("#checkEmailAddr").textContent = state.lastVerifyEmail || "tu correo";
-    if ($("#checkEmailMsg")) {
-      if (infoText) {
-        $("#checkEmailMsg").textContent = infoText;
-        $("#checkEmailMsg").className = "msg on";
-      } else {
-        $("#checkEmailMsg").textContent = "";
-        $("#checkEmailMsg").className = "msg";
-      }
-    }
     location.hash = "revisa-correo";
   }
 
@@ -2975,11 +2966,7 @@
       api("api/auth.php?action=resend_verification", {
         method: "POST", body: JSON.stringify({ email: rvEmail })
       }).then(function (d) {
-        toast(d.message || "Correo de verificación reenviado");
-        if (act === "resend-verify-screen" && $("#checkEmailMsg")) {
-          $("#checkEmailMsg").textContent = d.message || "Correo de verificación reenviado.";
-          $("#checkEmailMsg").className = "msg on";
-        }
+        toast("Correo de verificación reenviado");
       }).catch(function (err) { toast(err.message); })
         .finally(function () { state.busy = false; });
     } else if (act === "open-qr-scan") {

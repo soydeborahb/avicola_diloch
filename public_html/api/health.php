@@ -15,6 +15,7 @@ try {
         'status' => 'ok',
         'database' => 'connected',
         'emailVerificationReady' => $emailAuthReady,
+        'smtpConfigured' => diloch_smtp_is_configured(),
         'googleWallet' => [
             'configured' => gw_is_configured(),
             'hasIssuerId' => $hasIssuer,
