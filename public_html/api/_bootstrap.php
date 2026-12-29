@@ -199,7 +199,14 @@ function send_diloch_email(
         . "Reply-To: {$replyTo}\r\n"
         . "X-Mailer: AvicolaDiloch-PHP\r\n";
 
-    return @mail($toEmail, $subject, $htmlBody, $headers);
+    $safeEnvelope = preg_replace('/[^a-zA-Z0-9._@+-]/', '', $mailFrom) ?? '';
+    $sent = $safeEnvelope !== ''
+        ? @mail($toEmail, $subject, $htmlBody, $headers, '-f' . $safeEnvelope)
+        : false;
+    if (!$sent) {
+        $sent = @mail($toEmail, $subject, $htmlBody, $headers);
+    }
+    return (bool)$sent;
 }
 
 /**

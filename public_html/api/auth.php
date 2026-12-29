@@ -174,6 +174,46 @@ function verify_google_access_token(string $accessToken, string $expectedClientI
     ];
 }
 
+function send_customer_verification_email(PDO $pdo, int $userId, string $email, string $fullName, string $purpose = 'VERIFY_EMAIL'): bool
+{
+    $ttl = $purpose === 'VERIFY_EMAIL' ? 86400 : 1800; // 24 h registro / 30 min inicio de sesión
+    $raw = bin2hex(random_bytes(32));
+
+    $pdo->prepare('UPDATE email_auth_tokens SET used_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND purpose = ? AND used_at IS NULL')
+        ->execute([$userId, $purpose]);
+    $pdo->prepare('INSERT INTO email_auth_tokens (user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, ?)')
+        ->execute([$userId, $purpose, hash('sha256', $raw), gmdate('Y-m-d H:i:s', time() + $ttl)]);
+
+    $firstName = explode(' ', trim($fullName))[0] ?: 'cliente';
+    $safeFirst = htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8');
+    $linkUrl = app_base_url() . '/#verificar?token=' . $raw;
+
+    $isSignup = $purpose === 'VERIFY_EMAIL';
+    $subject = $isSignup
+        ? 'Verifica tu cuenta · Avícola Diloch'
+        : 'Verifica tu correo para acceder · Avícola Diloch';
+    $heading = $isSignup
+        ? "¡Hola, {$firstName}! Verifica tu cuenta"
+        : "¡Hola, {$firstName}! Confirma tu acceso";
+    $intro = $isSignup
+        ? "<p>Gracias por registrarte en <b>Avícola Diloch</b>.</p><p>Pulsa el botón <b>Verificar cuenta</b> de abajo para confirmar tu correo electrónico y entrar a tu <b>Tarjeta Diloch</b>:</p>"
+        : "<p>Recibimos tu solicitud para ingresar a tu <b>Tarjeta Diloch</b>.</p><p>Pulsa el botón <b>Verificar cuenta</b> de abajo para confirmar tu correo y acceder al instante:</p>";
+    $footer = $isSignup
+        ? 'Este enlace es válido por 24 horas y solo puede usarse una vez.'
+        : 'Este enlace es válido por 30 minutos y solo puede usarse una vez.';
+
+    return send_diloch_email(
+        $pdo,
+        $email,
+        $subject,
+        $heading,
+        $intro,
+        'Verificar cuenta',
+        $linkUrl,
+        $footer
+    );
+}
+
 if ($action === 'google_login') {
     $cfg = load_config();
     $googleClientId = trim((string)($cfg['google_oauth_client_id'] ?? ''));
@@ -209,12 +249,12 @@ if ($action === 'google_login') {
         $userId = (int)$user['id'];
         $existingTax = trim((string)($user['tax_id'] ?? ''));
 
-        // Actualizar verificación y nombre real de Google si aún tenía nombre genérico
+        // Actualizar nombre real de Google si aún tenía nombre genérico
         $newName = (string)$user['full_name'];
         if (str_starts_with($newName, 'Cliente ') && $gName !== 'Cliente Diloch') {
             $newName = $gName;
         }
-        $pdo->prepare('UPDATE users SET full_name = ?, email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP(3)), failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
+        $pdo->prepare('UPDATE users SET full_name = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
             ->execute([$newName, $userId]);
 
         if ($existingTax === '') {
@@ -233,23 +273,24 @@ if ($action === 'google_login') {
             ]);
         }
 
-        create_session_cookie($userId, true);
-        write_audit_log($userId, 'GOOGLE_LOGIN_SUCCESS', 'USER', (string)$userId, ['email' => $email], 'AUTH', "Ingresó con Google ({$email})");
+        $purpose = empty($user['email_verified_at']) ? 'VERIFY_EMAIL' : 'MAGIC_LOGIN';
+        $mailSent = send_customer_verification_email($pdo, $userId, $email, $newName, $purpose);
+        write_audit_log(
+            $userId,
+            'GOOGLE_VERIFICATION_SENT',
+            'USER',
+            (string)$userId,
+            ['email' => $email, 'purpose' => $purpose, 'mailSent' => $mailSent],
+            'AUTH',
+            "Envió correo de verificación tras acceso con Google ({$email})"
+        );
 
         json_response(200, [
             'needsTaxId' => false,
-            'user' => [
-                'id' => $userId,
-                'email' => $email,
-                'fullName' => $newName,
-                'phone' => $user['phone'] !== null ? (string)$user['phone'] : '',
-                'taxId' => $existingTax,
-                'role' => 'CUSTOMER',
-                'branchId' => null,
-                'hasPassword' => isset($user['has_password']) ? (bool)$user['has_password'] : true,
-                'emailVerified' => true,
-                'permissions' => resolve_role_permissions('CUSTOMER'),
-            ],
+            'needsVerification' => true,
+            'email' => $email,
+            'mailSent' => $mailSent,
+            'message' => 'Te enviamos un correo con el botón «Verificar cuenta». Ábrelo para acceder a tu Tarjeta Diloch (revisa también Spam).',
         ]);
     }
 
@@ -299,33 +340,33 @@ if ($action === 'complete_google_signup') {
             json_error(409, 'Esa cédula o RUC ya está registrada en otra Tarjeta Diloch.');
         }
 
-        $pdo->prepare('UPDATE users SET tax_id = ?, email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP(3)) WHERE id = ? AND role = "CUSTOMER"')
+        $pdo->prepare('UPDATE users SET tax_id = ? WHERE id = ? AND role = "CUSTOMER"')
             ->execute([$taxId, $userId]);
 
-        create_session_cookie($userId, true);
-        write_audit_log($userId, 'GOOGLE_TAXID_COMPLETED', 'USER', (string)$userId, ['taxId' => $taxId], 'AUTH', "Completó cédula/RUC tras acceso con Google ({$email})");
+        $mailSent = send_customer_verification_email($pdo, $userId, $email, $fullName, 'VERIFY_EMAIL');
+        write_audit_log(
+            $userId,
+            'GOOGLE_TAXID_COMPLETED',
+            'USER',
+            (string)$userId,
+            ['taxId' => $taxId, 'mailSent' => $mailSent],
+            'AUTH',
+            "Completó cédula/RUC tras Google y envió correo de verificación ({$email})"
+        );
 
         json_response(200, [
-            'user' => [
-                'id' => $userId,
-                'email' => $email,
-                'fullName' => $fullName,
-                'phone' => '',
-                'taxId' => $taxId,
-                'role' => 'CUSTOMER',
-                'branchId' => null,
-                'hasPassword' => false,
-                'emailVerified' => true,
-                'permissions' => resolve_role_permissions('CUSTOMER'),
-            ],
+            'needsVerification' => true,
+            'email' => $email,
+            'mailSent' => $mailSent,
+            'message' => 'Te enviamos un correo con el botón «Verificar cuenta». Ábrelo para activar y acceder a tu Tarjeta Diloch.',
         ]);
     }
 
-    // Crear nuevo cliente verificado con Google + Cédula/RUC
+    // Crear nuevo cliente con Google + Cédula/RUC (pendiente de verificación de correo)
     $eChk = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
     $eChk->execute([$email]);
     if ($eChk->fetch()) {
-        json_error(409, 'Ese correo ya fue registrado. Intenta pulsar "Acceder con Google" nuevamente.');
+        json_error(409, 'Ese correo ya fue registrado. Intenta pulsar "Google" nuevamente.');
     }
 
     $tChk = $pdo->prepare('SELECT id FROM users WHERE tax_id = ? AND role = "CUSTOMER" LIMIT 1');
@@ -339,7 +380,7 @@ if ($action === 'complete_google_signup') {
     try {
         $insU = $pdo->prepare(
             'INSERT INTO users (email, full_name, phone, tax_id, password_hash, has_password, role, email_verified_at)
-             VALUES (?, ?, NULL, ?, ?, 0, "CUSTOMER", UTC_TIMESTAMP(3))'
+             VALUES (?, ?, NULL, ?, ?, 0, "CUSTOMER", NULL)'
         );
         $insU->execute([$email, $fullName, $taxId, $hash]);
         $userId = (int)$pdo->lastInsertId();
@@ -357,31 +398,23 @@ if ($action === 'complete_google_signup') {
 
         $pdo->commit();
 
-        create_session_cookie($userId, true);
+        attach_referral_if_valid($pdo, $userId, (string)($body['refCode'] ?? ''));
+        $mailSent = send_customer_verification_email($pdo, $userId, $email, $fullName, 'VERIFY_EMAIL');
         write_audit_log(
             $userId,
             'USER_REGISTERED_GOOGLE',
             'USER',
             (string)$userId,
-            ['accountCode' => $accountCode, 'walletId' => $walletId, 'acceptedTerms' => true],
+            ['accountCode' => $accountCode, 'walletId' => $walletId, 'acceptedTerms' => true, 'mailSent' => $mailSent],
             'AUTH',
-            "Registro con Google + Cédula ({$email}, {$accountCode})"
+            "Registro con Google + Cédula ({$email}, {$accountCode}) · correo de verificación enviado"
         );
 
         json_response(201, [
-            'user' => [
-                'id' => $userId,
-                'email' => $email,
-                'fullName' => $fullName,
-                'phone' => '',
-                'taxId' => $taxId,
-                'role' => 'CUSTOMER',
-                'branchId' => null,
-                'hasPassword' => false,
-                'emailVerified' => true,
-                'permissions' => resolve_role_permissions('CUSTOMER'),
-                'accountCode' => $accountCode,
-            ],
+            'needsVerification' => true,
+            'email' => $email,
+            'mailSent' => $mailSent,
+            'message' => '¡Cuenta creada! Revisa tu correo y pulsa el botón «Verificar cuenta» para acceder a tu Tarjeta Diloch.',
         ]);
     } catch (Throwable) {
         if ($pdo->inTransaction()) {
@@ -436,7 +469,7 @@ if ($action === 'register') {
     try {
         $insU = $pdo->prepare(
             'INSERT INTO users (email, full_name, phone, tax_id, password_hash, has_password, role, email_verified_at)
-             VALUES (?, ?, ?, ?, ?, 1, "CUSTOMER", UTC_TIMESTAMP(3))'
+             VALUES (?, ?, ?, ?, ?, 1, "CUSTOMER", NULL)'
         );
         $insU->execute([$email, mb_substr($fullName, 0, 140), mb_substr($phone, 0, 30), $taxId, $hash]);
         $userId = (int)$pdo->lastInsertId();
@@ -454,7 +487,8 @@ if ($action === 'register') {
 
         $pdo->commit();
 
-        create_session_cookie($userId, true);
+        attach_referral_if_valid($pdo, $userId, (string)($body['refCode'] ?? ''));
+        $mailSent = send_customer_verification_email($pdo, $userId, $email, $fullName, 'VERIFY_EMAIL');
 
         write_audit_log(
             $userId,
@@ -466,25 +500,17 @@ if ($action === 'register') {
                 'walletId' => $walletId,
                 'acceptedTerms' => true,
                 'hasPassword' => true,
+                'mailSent' => $mailSent,
             ],
             'AUTH',
-            "Registro de cliente {$email} ({$accountCode})"
+            "Registro de cliente {$email} ({$accountCode}) · correo de verificación enviado"
         );
 
         json_response(201, [
-            'user' => [
-                'id' => $userId,
-                'email' => $email,
-                'fullName' => $fullName,
-                'phone' => $phone,
-                'taxId' => $taxId,
-                'role' => 'CUSTOMER',
-                'branchId' => null,
-                'hasPassword' => true,
-                'emailVerified' => true,
-                'permissions' => resolve_role_permissions('CUSTOMER'),
-                'accountCode' => $accountCode,
-            ],
+            'needsVerification' => true,
+            'email' => $email,
+            'mailSent' => $mailSent,
+            'message' => '¡Cuenta creada! Revisa tu correo y pulsa el botón «Verificar cuenta» para acceder a tu Tarjeta Diloch.',
         ]);
     } catch (Throwable) {
         if ($pdo->inTransaction()) {
@@ -587,36 +613,7 @@ if ($action === 'resend_verification' || $action === 'magic_link') {
         $userId = (int)$user['id'];
         $isVerified = !empty($user['email_verified_at']);
         $purpose = $isVerified ? 'MAGIC_LOGIN' : 'VERIFY_EMAIL';
-        $ttl = $purpose === 'VERIFY_EMAIL' ? 86400 : 900; // 24h verificar, 15m acceso rápido
-        $raw = bin2hex(random_bytes(32));
-
-        $pdo->prepare('UPDATE email_auth_tokens SET used_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND purpose = ? AND used_at IS NULL')
-            ->execute([$userId, $purpose]);
-        $pdo->prepare('INSERT INTO email_auth_tokens (user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, ?)')
-            ->execute([$userId, $purpose, hash('sha256', $raw), gmdate('Y-m-d H:i:s', time() + $ttl)]);
-
-        $linkUrl = app_base_url() . '/#verificar?token=' . $raw;
-        $sent = $purpose === 'VERIFY_EMAIL'
-            ? send_diloch_email(
-                $pdo,
-                $email,
-                'Verifica tu cuenta · Tarjeta Diloch',
-                'Verifica tu Tarjeta Diloch',
-                '<p>Pulsa el botón de abajo para verificar tu correo y abrir tu tarjeta digital al instante:</p>',
-                '✅ Verificar mi cuenta',
-                $linkUrl,
-                'Este enlace es válido por 24 horas.'
-            )
-            : send_diloch_email(
-                $pdo,
-                $email,
-                'Acceso rápido a tu Tarjeta Diloch · Avícola Diloch',
-                'Abre tu Tarjeta Diloch en 1 clic',
-                '<p>Pulsa el botón de abajo para entrar directo a tu tarjeta de sellos sin escribir contraseña:</p>',
-                '🚀 Abrir mi Tarjeta Diloch',
-                $linkUrl,
-                'Este enlace es válido por 15 minutos y solo se puede usar una vez.'
-            );
+        $sent = send_customer_verification_email($pdo, $userId, $email, (string)$user['full_name'], $purpose);
 
         write_audit_log(
             $userId,
@@ -625,14 +622,12 @@ if ($action === 'resend_verification' || $action === 'magic_link') {
             (string)$userId,
             ['mailSent' => $sent],
             'AUTH',
-            ($purpose === 'VERIFY_EMAIL' ? 'Reenvió correo de verificación' : 'Solicitó enlace de acceso rápido') . " ({$email})"
+            'Reenvió correo con botón Verificar cuenta' . " ({$email})"
         );
     }
 
     json_response(200, [
-        'message' => $action === 'resend_verification'
-            ? 'Si tu correo está pendiente de verificación, te enviamos un nuevo botón de confirmación (revisa también Spam).'
-            : 'Si tu correo está registrado como cliente, te enviamos un botón para abrir tu Tarjeta Diloch al instante (revisa también Spam).',
+        'message' => 'Te enviamos un nuevo correo con el botón «Verificar cuenta» (revisa también Spam / Correo no deseado).',
     ]);
 }
 
@@ -678,18 +673,32 @@ if ($action === 'login') {
         json_error(401, 'Credenciales inválidas. Verifica tu correo y contraseña (o entra con enlace a tu correo).');
     }
 
-    if ((string)$user['role'] === 'CUSTOMER' && array_key_exists('email_verified_at', $user) && empty($user['email_verified_at'])) {
-        json_response(403, [
-            'error' => 'Primero debes verificar tu correo. Revisa tu bandeja y pulsa "Verificar mi cuenta", o solicita un reenvío.',
-            'needsVerification' => true,
-        ]);
-    }
-
     $pdo->prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
         ->execute([(int)$user['id']]);
 
     $role = (string)$user['role'];
-    create_session_cookie((int)$user['id'], $role === 'CUSTOMER');
+
+    if ($role === 'CUSTOMER') {
+        $purpose = empty($user['email_verified_at']) ? 'VERIFY_EMAIL' : 'MAGIC_LOGIN';
+        $mailSent = send_customer_verification_email($pdo, (int)$user['id'], $email, (string)$user['full_name'], $purpose);
+        write_audit_log(
+            (int)$user['id'],
+            'LOGIN_VERIFICATION_SENT',
+            'USER',
+            (string)$user['id'],
+            ['email' => $email, 'purpose' => $purpose, 'mailSent' => $mailSent],
+            'AUTH',
+            "Envió correo con botón Verificar cuenta al iniciar sesión ({$email})"
+        );
+        json_response(200, [
+            'needsVerification' => true,
+            'email' => $email,
+            'mailSent' => $mailSent,
+            'message' => 'Te enviamos un correo con el botón «Verificar cuenta». Ábrelo para acceder a tu Tarjeta Diloch (revisa también Spam).',
+        ]);
+    }
+
+    create_session_cookie((int)$user['id'], false);
     $branchId = $user['branch_id'] !== null ? (int)$user['branch_id'] : null;
 
     write_audit_log(

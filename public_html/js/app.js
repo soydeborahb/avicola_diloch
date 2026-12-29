@@ -35,7 +35,7 @@
 
   var PANES = ["panel", "tarjeta", "mis-ubicaciones", "perfil", "ajustes", "soporte"];
   var ADM = ["admin", "caja", "clientes", "premios", "sitio", "contabilidad", "roles", "auditoria", "qr-registro"];
-  var PUB = ["inicio", "ubicaciones", "ingresar", "registro", "recuperar", "restablecer", "verificar", "completar-cedula"];
+  var PUB = ["inicio", "ubicaciones", "ingresar", "registro", "recuperar", "restablecer", "verificar", "completar-cedula", "revisa-correo"];
   var DEMO_STORAGE_KEY = "diloch_local_preview_v3";
   var CHART_COLORS = ["#C8102E", "#2F7D3B", "#FFC72C", "#3A1410", "#D95D39", "#4A7C59"];
 
@@ -1538,6 +1538,21 @@
 
   var googleTokenClient = null;
 
+  function showCheckEmailScreen(email, infoText) {
+    state.lastVerifyEmail = String(email || "").trim();
+    if ($("#checkEmailAddr")) $("#checkEmailAddr").textContent = state.lastVerifyEmail || "tu correo";
+    if ($("#checkEmailMsg")) {
+      if (infoText) {
+        $("#checkEmailMsg").textContent = infoText;
+        $("#checkEmailMsg").className = "msg on";
+      } else {
+        $("#checkEmailMsg").textContent = "";
+        $("#checkEmailMsg").className = "msg";
+      }
+    }
+    location.hash = "revisa-correo";
+  }
+
   function submitGoogleAuthPayload(payload) {
     if (state.busy) return;
     state.busy = true;
@@ -1550,10 +1565,12 @@
         state.pendingGoogle = d;
         if ($("#gPendingToken")) $("#gPendingToken").value = d.pendingToken;
         if ($("#gTaxIntro")) {
-          $("#gTaxIntro").innerHTML = "Hola <b>" + esc(d.fullName || "") + "</b> (<code>" + esc(d.email || "") + "</code>). Tu correo de Google ya está verificado. Ingresa tu <b>Cédula o RUC</b> para activar tu Tarjeta Diloch.";
+          $("#gTaxIntro").innerHTML = "Hola <b>" + esc(d.fullName || "") + "</b> (<code>" + esc(d.email || "") + "</code>). Ingresa tu <b>Cédula o RUC</b> y luego te enviaremos el correo para verificar tu cuenta.";
         }
         if ($("#gTaxErr")) $("#gTaxErr").classList.remove("on");
         location.hash = "completar-cedula";
+      } else if (d.needsVerification) {
+        showCheckEmailScreen(d.email, d.message);
       } else if (d.user) {
         state.user = d.user;
         toast("¡Bienvenido de vuelta!");
@@ -2947,16 +2964,22 @@
       }).catch(function (err) {
         if ($("#loginErr")) { $("#loginErr").textContent = err.message; $("#loginErr").classList.add("on"); }
       }).finally(function () { state.busy = false; });
-    } else if (act === "resend-verify-reg" || act === "resend-verify-login") {
-      var rvEmail = act === "resend-verify-reg"
-        ? (state.lastRegisteredEmail || ($("#r3") ? $("#r3").value.trim() : ""))
-        : ($("#l1") ? $("#l1").value.trim() : "");
+    } else if (act === "resend-verify-reg" || act === "resend-verify-login" || act === "resend-verify-screen") {
+      var rvEmail = act === "resend-verify-screen"
+        ? (state.lastVerifyEmail || "")
+        : act === "resend-verify-reg"
+          ? (state.lastRegisteredEmail || ($("#r3") ? $("#r3").value.trim() : ""))
+          : ($("#l1") ? $("#l1").value.trim() : "");
       if (!rvEmail) { toast("Ingresa tu correo primero."); return; }
       state.busy = true;
       api("api/auth.php?action=resend_verification", {
         method: "POST", body: JSON.stringify({ email: rvEmail })
       }).then(function (d) {
         toast(d.message || "Correo de verificación reenviado");
+        if (act === "resend-verify-screen" && $("#checkEmailMsg")) {
+          $("#checkEmailMsg").textContent = d.message || "Correo de verificación reenviado.";
+          $("#checkEmailMsg").className = "msg on";
+        }
       }).catch(function (err) { toast(err.message); })
         .finally(function () { state.busy = false; });
     } else if (act === "open-qr-scan") {
@@ -3539,6 +3562,11 @@
       api("api/auth.php?action=login", {
         method: "POST", body: JSON.stringify({ email: $("#l1").value.trim(), password: pwdVal })
       }).then(function (d) {
+        if (d.needsVerification) {
+          e.target.reset();
+          showCheckEmailScreen(d.email, d.message);
+          return;
+        }
         state.user = d.user;
         e.target.reset();
         var pendingCl = "";
@@ -3579,6 +3607,12 @@
           acceptedTerms: !$("#rTerms") || $("#rTerms").checked
         })
       }).then(function (d) {
+        if (d.needsVerification) {
+          state.lastRegisteredEmail = d.email || regEmail;
+          e.target.reset();
+          showCheckEmailScreen(d.email || regEmail, d.message);
+          return;
+        }
         if (d.user) {
           state.user = d.user;
           e.target.reset();
@@ -3607,9 +3641,13 @@
           acceptedTerms: !$("#gTerms") || $("#gTerms").checked
         })
       }).then(function (d) {
-        state.user = d.user;
         state.pendingGoogle = null;
         e.target.reset();
+        if (d.needsVerification) {
+          showCheckEmailScreen(d.email, d.message);
+          return;
+        }
+        state.user = d.user;
         toast("¡Tarjeta Diloch activada!");
         location.hash = "tarjeta";
       }).catch(function (err) {
