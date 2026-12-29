@@ -35,7 +35,7 @@
 
   var PANES = ["panel", "tarjeta", "mis-ubicaciones", "perfil", "ajustes", "soporte"];
   var ADM = ["admin", "caja", "clientes", "premios", "sitio", "contabilidad", "roles", "auditoria", "qr-registro"];
-  var PUB = ["inicio", "ubicaciones", "ingresar", "registro", "recuperar", "restablecer"];
+  var PUB = ["inicio", "ubicaciones", "ingresar", "registro", "recuperar", "restablecer", "verificar"];
   var DEMO_STORAGE_KEY = "diloch_local_preview_v3";
   var CHART_COLORS = ["#C8102E", "#2F7D3B", "#FFC72C", "#3A1410", "#D95D39", "#4A7C59"];
 
@@ -63,6 +63,7 @@
     accountingData: null,
     rolesData: null,
     selectedClientCode: null,
+    lastRegisteredEmail: "",
     qrRenderedFor: null,
     busy: false,
     demoMode: false
@@ -1524,6 +1525,11 @@
       $("#e3").value = u.email || "";
       $("#n1").checked = !!u.notifyPoints;
       $("#n2").checked = !!u.notifyPromos;
+      var hasPwd = u.hasPassword !== false;
+      if ($("#s0Wrap")) $("#s0Wrap").style.display = hasPwd ? "block" : "none";
+      if ($("#s0")) $("#s0").required = hasPwd;
+      if ($("#passHeading")) $("#passHeading").textContent = hasPwd ? "Cambiar contraseña" : "Crear contraseña (opcional)";
+      if ($("#passSaveBtn")) $("#passSaveBtn").textContent = hasPwd ? "Actualizar contraseña" : "Guardar contraseña";
 
       if (w) {
         $("#myCodeLabel").textContent = w.qrPayload;
@@ -2374,6 +2380,45 @@
           $("#rsMsg").className = "msg";
         }
       }
+    } else if (h === "verificar") {
+      var vTok = "";
+      var vm = location.hash.match(/[?&]token=([a-f0-9]+)/i);
+      if (vm) vTok = vm[1];
+      if (!vTok) vTok = new URLSearchParams(location.search).get("token") || "";
+      if ($("#verTitle")) $("#verTitle").textContent = "Verificando tu cuenta…";
+      if ($("#verText")) $("#verText").textContent = "Confirmando tu correo electrónico para abrir tu Tarjeta Diloch.";
+      if ($("#verMsg")) { $("#verMsg").textContent = ""; $("#verMsg").className = "msg"; }
+      if ($("#verLoginBtn")) $("#verLoginBtn").style.display = "none";
+
+      if (!vTok) {
+        if ($("#verTitle")) $("#verTitle").textContent = "Enlace incompleto";
+        if ($("#verMsg")) { $("#verMsg").textContent = "Este enlace no contiene un código válido."; $("#verMsg").className = "msg err on"; }
+        if ($("#verLoginBtn")) $("#verLoginBtn").style.display = "inline-block";
+      } else {
+        api("api/auth.php?action=verify_email", {
+          method: "POST",
+          body: JSON.stringify({ token: vTok })
+        }).then(function (d) {
+          state.user = d.user;
+          if ($("#verTitle")) $("#verTitle").textContent = "✅ ¡Correo verificado!";
+          if ($("#verText")) $("#verText").textContent = "Tu Tarjeta Diloch ya está activa. Abriendo tu tarjeta…";
+          if ($("#verMsg")) {
+            $("#verMsg").textContent = d.purpose === "MAGIC_LOGIN" ? "Acceso confirmado. ¡Bienvenido de vuelta!" : "¡Cuenta verificada con éxito!";
+            $("#verMsg").className = "msg on";
+          }
+          setTimeout(function () {
+            location.hash = d.user && d.user.role === "CUSTOMER" ? "tarjeta" : "admin";
+          }, 800);
+        }).catch(function (err) {
+          if ($("#verTitle")) $("#verTitle").textContent = "Enlace expirado o usado";
+          if ($("#verText")) $("#verText").textContent = "Puedes pedir un nuevo botón de acceso desde Ingresar.";
+          if ($("#verMsg")) {
+            $("#verMsg").textContent = (err && err.message) || "No se pudo verificar el enlace.";
+            $("#verMsg").className = "msg err on";
+          }
+          if ($("#verLoginBtn")) $("#verLoginBtn").style.display = "inline-block";
+        });
+      }
     }
     if (h !== "caja" && qrScanState.active) stopQrScanner();
     updateWhatsAppFloatVisibility(isA);
@@ -2448,6 +2493,39 @@
 
     if (act === "view") {
       renderClientDetail(val);
+    } else if (act === "magic-login") {
+      var mEmail = $("#l1") ? $("#l1").value.trim() : "";
+      if (!mEmail || mEmail.indexOf("@") < 1) {
+        if ($("#loginErr")) { $("#loginErr").textContent = "Escribe tu correo electrónico arriba primero."; $("#loginErr").classList.add("on"); }
+        if ($("#l1")) $("#l1").focus();
+        return;
+      }
+      if ($("#loginErr")) $("#loginErr").classList.remove("on");
+      if ($("#loginInfo")) $("#loginInfo").classList.remove("on");
+      state.busy = true;
+      api("api/auth.php?action=magic_link", {
+        method: "POST", body: JSON.stringify({ email: mEmail })
+      }).then(function (d) {
+        if ($("#loginInfo")) {
+          $("#loginInfo").textContent = d.message;
+          $("#loginInfo").className = "msg on";
+        }
+        toast("Revisa tu correo para entrar en 1 clic");
+      }).catch(function (err) {
+        if ($("#loginErr")) { $("#loginErr").textContent = err.message; $("#loginErr").classList.add("on"); }
+      }).finally(function () { state.busy = false; });
+    } else if (act === "resend-verify-reg" || act === "resend-verify-login") {
+      var rvEmail = act === "resend-verify-reg"
+        ? (state.lastRegisteredEmail || ($("#r3") ? $("#r3").value.trim() : ""))
+        : ($("#l1") ? $("#l1").value.trim() : "");
+      if (!rvEmail) { toast("Ingresa tu correo primero."); return; }
+      state.busy = true;
+      api("api/auth.php?action=resend_verification", {
+        method: "POST", body: JSON.stringify({ email: rvEmail })
+      }).then(function (d) {
+        toast(d.message || "Correo de verificación reenviado");
+      }).catch(function (err) { toast(err.message); })
+        .finally(function () { state.busy = false; });
     } else if (act === "open-qr-scan") {
       openQrScanner();
     } else if (act === "export-clients") {
@@ -2913,9 +2991,17 @@
 
     if (f === "login") {
       $("#loginErr").classList.remove("on");
+      if ($("#loginInfo")) $("#loginInfo").classList.remove("on");
+      if ($("#resendLoginWrap")) $("#resendLoginWrap").style.display = "none";
+      var pwdVal = $("#l2").value;
+      if (!pwdVal) {
+        $("#loginErr").textContent = "Escribe tu contraseña o pulsa el botón amarillo 'Entrar con enlace a mi correo'.";
+        $("#loginErr").classList.add("on");
+        return;
+      }
       state.busy = true;
       api("api/auth.php?action=login", {
-        method: "POST", body: JSON.stringify({ email: $("#l1").value.trim(), password: $("#l2").value })
+        method: "POST", body: JSON.stringify({ email: $("#l1").value.trim(), password: pwdVal })
       }).then(function (d) {
         state.user = d.user;
         e.target.reset();
@@ -2929,13 +3015,25 @@
       }).catch(function (err) {
         $("#loginErr").textContent = err.message;
         $("#loginErr").classList.add("on");
+        if (err.status === 403 && $("#resendLoginWrap")) {
+          $("#resendLoginWrap").style.display = "flex";
+        }
       }).finally(function () { state.busy = false; });
     }
 
     if (f === "register") {
       $("#regErr").classList.remove("on");
+      if ($("#regOk")) $("#regOk").classList.remove("on");
+      if ($("#regResendWrap")) $("#regResendWrap").style.display = "none";
       if ($("#rTerms") && !$("#rTerms").checked) {
         $("#regErr").textContent = "Debes aceptar la Política de Privacidad y los Términos del Programa.";
+        $("#regErr").classList.add("on");
+        return;
+      }
+      var regEmail = $("#r3").value.trim();
+      var regPwd = $("#r4") ? $("#r4").value : "";
+      if (regPwd !== "" && regPwd.length < 6) {
+        $("#regErr").textContent = "Si decides poner contraseña, debe tener al menos 6 caracteres.";
         $("#regErr").classList.add("on");
         return;
       }
@@ -2943,19 +3041,34 @@
       api("api/auth.php?action=register", {
         method: "POST",
         body: JSON.stringify({
-          fullName: $("#r1").value.trim(), phone: $("#r2").value.trim(),
           taxId: $("#rTax") ? $("#rTax").value.trim() : "",
-          email: $("#r3").value.trim(), password: $("#r4").value,
+          email: regEmail,
+          password: regPwd,
           acceptedTerms: !$("#rTerms") || $("#rTerms").checked
         })
       }).then(function (d) {
-        state.user = d.user;
-        e.target.reset();
-        toast("Cuenta creada");
-        location.hash = "panel";
+        if (d.verificationRequired) {
+          state.lastRegisteredEmail = d.email || regEmail;
+          e.target.reset();
+          if ($("#regOk")) {
+            $("#regOk").textContent = d.message || "¡Revisa tu correo y pulsa 'Verificar mi cuenta'!";
+            $("#regOk").className = "msg on";
+          }
+          if ($("#regResendWrap")) $("#regResendWrap").style.display = "flex";
+          toast("Te enviamos el botón de verificación a tu correo");
+        } else if (d.user) {
+          state.user = d.user;
+          e.target.reset();
+          toast("Cuenta creada");
+          location.hash = "panel";
+        }
       }).catch(function (err) {
         $("#regErr").textContent = err.message;
         $("#regErr").classList.add("on");
+        if (err.status === 409 && String(err.message || "").indexOf("verificado") > -1 && $("#regResendWrap")) {
+          state.lastRegisteredEmail = regEmail;
+          $("#regResendWrap").style.display = "flex";
+        }
       }).finally(function () { state.busy = false; });
     }
 
@@ -3014,8 +3127,8 @@
     if (f === "pass") {
       state.busy = true;
       api("api/wallet.php?action=password", {
-        method: "POST", body: JSON.stringify({ currentPassword: $("#s0").value, newPassword: $("#s1").value })
-      }).then(function () { e.target.reset(); toast("Contraseña actualizada"); })
+        method: "POST", body: JSON.stringify({ currentPassword: $("#s0") ? $("#s0").value : "", newPassword: $("#s1").value })
+      }).then(function () { e.target.reset(); toast("Contraseña guardada"); return fillCustomerPanel(); })
         .catch(function (err) { toast(err.message); })
         .finally(function () { state.busy = false; });
     }

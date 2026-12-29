@@ -384,6 +384,23 @@ function commit_sri_invoice(
 
         $pdo->commit();
 
+        // Si el cliente se registró rápido solo con Cédula + Correo, enriquecer su nombre desde la factura SRI
+        try {
+            $buyerName = trim((string)($parsed['buyerName'] ?? ''));
+            if ($buyerName !== '' && stripos($buyerName, 'CONSUMIDOR FINAL') === false) {
+                $uSt = $pdo->prepare('SELECT id, full_name FROM users WHERE id = ? LIMIT 1');
+                $uSt->execute([(int)$wallet['user_id']]);
+                $uRow = $uSt->fetch();
+                if ($uRow && str_starts_with((string)$uRow['full_name'], 'Cliente ')) {
+                    $formattedName = mb_convert_case(mb_strtolower($buyerName, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
+                    $pdo->prepare('UPDATE users SET full_name = ? WHERE id = ?')
+                        ->execute([mb_substr($formattedName, 0, 140), (int)$uRow['id']]);
+                }
+            }
+        } catch (Throwable) {
+            // No bloquear la acreditación si falla el enriquecimiento de nombre
+        }
+
         gw_sync_wallet_pass($pdo, $walletId, false);
 
         write_audit_log(

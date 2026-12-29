@@ -366,8 +366,13 @@ if ($method === 'POST' && $action === 'client_reset_password') {
     }
 
     $hash = password_hash($newPassword, PASSWORD_DEFAULT);
-    $pdo->prepare('UPDATE users SET password_hash = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ? AND role = "CUSTOMER"')
-        ->execute([$hash, $userId]);
+    try {
+        $pdo->prepare('UPDATE users SET password_hash = ?, has_password = 1, email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP(3)), failed_login_attempts = 0, locked_until = NULL WHERE id = ? AND role = "CUSTOMER"')
+            ->execute([$hash, $userId]);
+    } catch (Throwable) {
+        $pdo->prepare('UPDATE users SET password_hash = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ? AND role = "CUSTOMER"')
+            ->execute([$hash, $userId]);
+    }
     $pdo->prepare('UPDATE user_sessions SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND revoked_at IS NULL')
         ->execute([$userId]);
 

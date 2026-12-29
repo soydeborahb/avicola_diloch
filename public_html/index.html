@@ -30,7 +30,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css?v=13">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=19" defer></script>
+  <script src="js/app.js?v=20" defer></script>
 </head>
 <body>
 
@@ -154,12 +154,21 @@
   <div class="auth">
     <form class="box" data-form="login">
       <h2>Ingresar</h2>
-      <label for="l1">Correo</label>
-      <input id="l1" type="email" required autocomplete="email">
-      <label for="l2">Contraseña</label>
-      <input id="l2" type="password" required autocomplete="current-password">
-      <div class="row"><button class="btn red" type="submit">Ingresar</button></div>
+      <p class="small" style="margin-top:0">Si ya verificaste tu correo, puedes entrar con <b>1 clic desde tu correo</b> o usando tu contraseña.</p>
+      <label for="l1">Correo electrónico</label>
+      <input id="l1" type="email" required autocomplete="email" placeholder="tu-correo@gmail.com">
+      <div class="row" style="margin-top:12px">
+        <button class="btn" type="button" data-act="magic-login" id="magicLoginBtn" style="width:100%;text-align:center">✉️ Entrar con enlace a mi correo</button>
+      </div>
+      <hr class="sep">
+      <label for="l2">O ingresa con contraseña</label>
+      <input id="l2" type="password" autocomplete="current-password" placeholder="Tu contraseña (clientes con clave y equipo interno)">
+      <div class="row"><button class="btn red" type="submit" style="width:100%;text-align:center">Ingresar con contraseña</button></div>
       <div class="msg err" id="loginErr"></div>
+      <div class="msg" id="loginInfo"></div>
+      <div class="row" id="resendLoginWrap" style="display:none;margin-top:10px">
+        <button class="btn sm ghost" type="button" data-act="resend-verify-login">📩 Reenviar correo de verificación</button>
+      </div>
       <p class="small" id="demoHint" style="display:none;background:var(--bg);padding:10px;border-radius:10px;border:2px dashed var(--ink)">
         <b>Vista previa local (sin PHP/MySQL):</b><br>
         Cliente: <code>cliente@ejemplo.com</code><br>
@@ -169,36 +178,52 @@
       </p>
       <p class="small">
         <a href="#recuperar">Olvidé mi contraseña</a><br>
-        ¿Primera vez? <a href="#registro">Crea tu cuenta</a>
+        ¿Primera vez? <a href="#registro">Crea tu Tarjeta Diloch</a>
       </p>
     </form>
   </div>
 </div>
 
-<!-- Registro -->
+<!-- Registro rápido (solo Cédula + Correo y verificación en 1 clic) -->
 <div id="v-registro" class="view">
   <header class="top"><a class="logo" href="#inicio">Avícola <span>Diloch</span></a></header>
   <div class="auth">
-    <form class="box" data-form="register">
-      <h2>Crear cuenta</h2>
-      <label for="r1">Nombre completo</label>
-      <input id="r1" required autocomplete="name">
-      <label for="r2">Celular</label>
-      <input id="r2" type="tel" required autocomplete="tel">
-      <label for="rTax">Cédula o RUC (obligatoria para validar tus facturas SRI)</label>
+    <form class="box" data-form="register" id="regForm">
+      <h2>Crear mi tarjeta</h2>
+      <p class="small" style="margin-top:0">Solo llena tu <b>Cédula/RUC</b> y tu <b>correo</b>. Te enviaremos un botón para verificar tu cuenta en 1 clic.</p>
+      <label for="rTax">Cédula o RUC *</label>
       <input id="rTax" inputmode="numeric" minlength="10" maxlength="13" placeholder="Ej. 0912345678" required>
-      <label for="r3">Correo</label>
-      <input id="r3" type="email" required autocomplete="email">
-      <label for="r4">Contraseña</label>
-      <input id="r4" type="password" minlength="6" required autocomplete="new-password">
+      <label for="r3">Correo electrónico *</label>
+      <input id="r3" type="email" placeholder="tu-correo@gmail.com" required autocomplete="email">
+      <label for="r4">Contraseña <small>(opcional — por si prefieres entrar con clave)</small></label>
+      <input id="r4" type="password" minlength="6" maxlength="128" placeholder="Déjala vacía si prefieres entrar solo con tu correo" autocomplete="new-password">
       <label class="check-inline legal-check" style="margin-top:14px">
         <input id="rTerms" type="checkbox" required>
         <span>Acepto la <a href="#privacidad" data-legal="privacidad">Política de Privacidad (LOPDP Ecuador)</a> y los <a href="#terminos" data-legal="terminos">Términos de la Tarjeta Diloch</a>.</span>
       </label>
-      <div class="row"><button class="btn red" type="submit">Crear mi tarjeta</button></div>
+      <div class="row"><button class="btn red" type="submit" id="regSubmitBtn" style="width:100%;text-align:center">Crear y verificar mi correo</button></div>
       <div class="msg err" id="regErr"></div>
+      <div class="msg" id="regOk"></div>
+      <div class="row" id="regResendWrap" style="display:none;margin-top:10px">
+        <button class="btn sm" type="button" data-act="resend-verify-reg">📩 Reenviar correo de verificación</button>
+      </div>
       <p class="small">¿Ya tienes cuenta? <a href="#ingresar">Ingresar</a></p>
     </form>
+  </div>
+</div>
+
+<!-- Verificar cuenta / Acceso 1 clic desde correo -->
+<div id="v-verificar" class="view">
+  <header class="top"><a class="logo" href="#inicio">Avícola <span>Diloch</span></a></header>
+  <div class="auth">
+    <div class="box" style="text-align:center">
+      <h2 id="verTitle">Verificando tu cuenta…</h2>
+      <p class="small" id="verText" style="margin-top:6px">Estamos confirmando tu correo para abrir tu Tarjeta Diloch.</p>
+      <div class="msg" id="verMsg"></div>
+      <div class="row" style="justify-content:center;margin-top:18px">
+        <a class="btn red" href="#ingresar" id="verLoginBtn" style="display:none">Ir a Ingresar</a>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -311,7 +336,7 @@
         <h1>Mi perfil</h1>
         <form class="card" data-form="profile" style="max-width:520px">
           <label for="e1">Nombre completo</label><input id="e1" required>
-          <label for="e2">Celular</label><input id="e2" type="tel" required>
+          <label for="e2">Celular <small>(opcional)</small></label><input id="e2" type="tel">
           <label for="eTax">Cédula o RUC (vincula tus facturas SRI automáticamente)</label><input id="eTax" inputmode="numeric" maxlength="13" placeholder="Ej. 0912345678">
           <label for="e3">Correo</label><input id="e3" type="email" required>
           <div class="row"><button class="btn red" type="submit">Guardar cambios</button></div>
@@ -324,13 +349,15 @@
           <h3>Avisos</h3>
           <label class="check-inline"><input id="n1" type="checkbox"> Avisarme cuando sume un punto</label>
           <label class="check-inline" style="margin-top:8px"><input id="n2" type="checkbox"> Avisarme de promociones</label>
-          <h3 style="margin-top:24px">Cambiar contraseña</h3>
+          <h3 id="passHeading" style="margin-top:24px">Cambiar contraseña</h3>
           <form data-form="pass">
-            <label for="s0">Contraseña actual</label>
-            <input id="s0" type="password" required autocomplete="current-password">
+            <div id="s0Wrap">
+              <label for="s0">Contraseña actual</label>
+              <input id="s0" type="password" autocomplete="current-password">
+            </div>
             <label for="s1">Nueva contraseña</label>
             <input id="s1" type="password" minlength="6" required autocomplete="new-password">
-            <div class="row"><button class="btn red" type="submit">Actualizar contraseña</button></div>
+            <div class="row"><button class="btn red" type="submit" id="passSaveBtn">Actualizar contraseña</button></div>
           </form>
         </div>
       </section>

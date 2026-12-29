@@ -272,11 +272,11 @@ if ($method === 'PATCH' && $action === 'profile') {
     }
     if (array_key_exists('phone', $body)) {
         $phone = trim((string)$body['phone']);
-        if (strlen($phone) < 7 || strlen($phone) > 30) {
+        if ($phone !== '' && (strlen($phone) < 7 || strlen($phone) > 30)) {
             json_error(400, 'Celular inválido.');
         }
         $fields[] = 'phone = ?';
-        $params[] = $phone;
+        $params[] = $phone !== '' ? $phone : null;
     }
     if (array_key_exists('taxId', $body)) {
         $taxId = preg_replace('/\D+/', '', trim((string)$body['taxId'])) ?? '';
@@ -330,18 +330,32 @@ if ($method === 'POST' && $action === 'password') {
         json_error(400, 'La nueva contraseña debe tener al menos 6 caracteres.');
     }
 
-    $st = $pdo->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
-    $st->execute([$user['id']]);
-    $row = $st->fetch();
-    if (!$row || !password_verify($currentPassword, (string)$row['password_hash'])) {
+    $st = $pdo->prepare('SELECT password_hash, has_password FROM users WHERE id = ? LIMIT 1');
+    try {
+        $st->execute([$user['id']]);
+        $row = $st->fetch();
+    } catch (Throwable) {
+        $st = $pdo->prepare('SELECT password_hash, 1 AS has_password FROM users WHERE id = ? LIMIT 1');
+        $st->execute([$user['id']]);
+        $row = $st->fetch();
+    }
+    if (!$row) {
+        json_error(404, 'Usuario no encontrado.');
+    }
+    $alreadyHasPassword = !isset($row['has_password']) || (int)$row['has_password'] === 1;
+    if ($alreadyHasPassword && !password_verify($currentPassword, (string)$row['password_hash'])) {
         json_error(400, 'La contraseña actual es incorrecta.');
     }
 
     $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
-    $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$newHash, $user['id']]);
+    try {
+        $pdo->prepare('UPDATE users SET password_hash = ?, has_password = 1 WHERE id = ?')->execute([$newHash, $user['id']]);
+    } catch (Throwable) {
+        $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$newHash, $user['id']]);
+    }
     $pdo->prepare('UPDATE user_sessions SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND revoked_at IS NULL')->execute([$user['id']]);
 
-    create_session_cookie($user['id']);
+    create_session_cookie($user['id'], $user['role'] === 'CUSTOMER');
     write_audit_log($user['id'], 'PASSWORD_CHANGED', 'USER', (string)$user['id']);
 
     json_response(200, ['ok' => true]);

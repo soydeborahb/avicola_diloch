@@ -34,36 +34,56 @@ if ($action === 'register') {
     if (!$acceptedTerms) {
         json_error(400, 'Debes aceptar la Política de Privacidad y los Términos del Programa para registrarte.');
     }
-    if (mb_strlen($fullName) < 2 || mb_strlen($fullName) > 140) {
-        json_error(400, 'Ingresa tu nombre completo.');
-    }
-    if (strlen($phone) < 7 || strlen($phone) > 30) {
-        json_error(400, 'Ingresa un número de celular válido.');
-    }
-    if ($taxId !== '' && (strlen($taxId) < 10 || strlen($taxId) > 13)) {
-        json_error(400, 'La cédula o RUC debe tener entre 10 y 13 dígitos.');
+    if (strlen($taxId) < 10 || strlen($taxId) > 13) {
+        json_error(400, 'Ingresa tu número de Cédula o RUC (10 a 13 dígitos).');
     }
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
         json_error(400, 'Ingresa un correo electrónico válido.');
     }
-    if (strlen($password) < 6 || strlen($password) > 128) {
-        json_error(400, 'La contraseña debe tener al menos 6 caracteres.');
+    if ($password !== '' && (strlen($password) < 6 || strlen($password) > 128)) {
+        json_error(400, 'Si eliges poner contraseña, debe tener al menos 6 caracteres.');
+    }
+    if ($phone !== '' && (strlen($phone) < 7 || strlen($phone) > 30)) {
+        json_error(400, 'Ingresa un número de celular válido.');
     }
 
-    $chk = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
-    $chk->execute([$email]);
-    if ($chk->fetch()) {
-        json_error(409, 'Ese correo ya tiene una cuenta registrada.');
+    if ($fullName === '') {
+        $fullName = 'Cliente ' . $taxId;
+    } else {
+        $fullName = mb_substr($fullName, 0, 140);
     }
 
-    $hash = password_hash($password, PASSWORD_DEFAULT);
+    $chk = $pdo->prepare('SELECT id, email_verified_at FROM users WHERE email = ? LIMIT 1');
+    try {
+        $chk->execute([$email]);
+        $existingEmail = $chk->fetch();
+    } catch (Throwable) {
+        json_error(503, 'Falta aplicar database/004_email_verification_fast_signup.sql en phpMyAdmin.');
+    }
+    if ($existingEmail) {
+        if (empty($existingEmail['email_verified_at'])) {
+            json_error(409, 'Ese correo ya fue registrado pero aún no está verificado. Revisa tu bandeja o pulsa "Reenviar verificación".');
+        }
+        json_error(409, 'Ese correo ya tiene una cuenta registrada. Puedes ingresar directamente.');
+    }
+
+    $tChk = $pdo->prepare('SELECT id FROM users WHERE tax_id = ? AND role = "CUSTOMER" LIMIT 1');
+    $tChk->execute([$taxId]);
+    if ($tChk->fetch()) {
+        json_error(409, 'Esa cédula o RUC ya está asociada a una Tarjeta Diloch existente.');
+    }
+
+    $hasPassword = $password !== '' ? 1 : 0;
+    $hash = password_hash($hasPassword ? $password : bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
+    $rawVerifyToken = bin2hex(random_bytes(32));
 
     $pdo->beginTransaction();
     try {
         $insU = $pdo->prepare(
-            'INSERT INTO users (email, full_name, phone, tax_id, password_hash, role) VALUES (?, ?, ?, ?, ?, "CUSTOMER")'
+            'INSERT INTO users (email, full_name, phone, tax_id, password_hash, has_password, role, email_verified_at)
+             VALUES (?, ?, ?, ?, ?, ?, "CUSTOMER", NULL)'
         );
-        $insU->execute([$email, $fullName, $phone, $taxId !== '' ? $taxId : null, $hash]);
+        $insU->execute([$email, $fullName, $phone !== '' ? $phone : null, $taxId, $hash, $hasPassword]);
         $userId = (int)$pdo->lastInsertId();
 
         $lastW = $pdo->query('SELECT COALESCE(MAX(id), 0) AS max_id FROM wallet_accounts FOR UPDATE')->fetch();
@@ -77,29 +97,47 @@ if ($action === 'register') {
         $insW->execute([$userId, $accountCode]);
         $walletId = (int)$pdo->lastInsertId();
 
+        $pdo->prepare(
+            'INSERT INTO email_auth_tokens (user_id, purpose, token_hash, expires_at)
+             VALUES (?, "VERIFY_EMAIL", ?, ?)'
+        )->execute([$userId, hash('sha256', $rawVerifyToken), gmdate('Y-m-d H:i:s', time() + 86400)]);
+
         $pdo->commit();
+
+        $verifyUrl = app_base_url() . '/#verificar?token=' . $rawVerifyToken;
+        $mailSent = send_diloch_email(
+            $pdo,
+            $email,
+            'Verifica tu cuenta · Tarjeta Diloch',
+            '¡Bienvenido a Avícola Diloch!',
+            '<p>Tu <b>Tarjeta Diloch</b> (<code>DILOCH-' . htmlspecialchars($accountCode, ENT_QUOTES, 'UTF-8') . '</code>) ya está casi lista.</p>'
+            . '<p>Pulsa el botón de abajo para <b>verificar tu correo</b> y abrir tu tarjeta automáticamente (no necesitas llenar nada más):</p>',
+            '✅ Verificar mi cuenta',
+            $verifyUrl,
+            'Este enlace es válido por 24 horas. Si no creaste esta cuenta, puedes ignorar este correo.'
+        );
 
         write_audit_log(
             $userId,
             'USER_REGISTERED',
             'USER',
             (string)$userId,
-            ['accountCode' => $accountCode, 'walletId' => $walletId, 'acceptedTerms' => true],
+            [
+                'accountCode' => $accountCode,
+                'walletId' => $walletId,
+                'acceptedTerms' => true,
+                'hasPassword' => (bool)$hasPassword,
+                'verifyMailSent' => $mailSent,
+            ],
             'AUTH',
-            "Registro de cliente {$email} ({$accountCode})"
+            "Registro rápido de cliente {$email} ({$accountCode}) · verificación enviada"
         );
 
-        create_session_cookie($userId);
         json_response(201, [
-            'user' => [
-                'id' => $userId,
-                'email' => $email,
-                'fullName' => $fullName,
-                'phone' => $phone,
-                'role' => 'CUSTOMER',
-                'permissions' => resolve_role_permissions('CUSTOMER'),
-                'accountCode' => $accountCode,
-            ],
+            'verificationRequired' => true,
+            'email' => $email,
+            'accountCode' => $accountCode,
+            'message' => '¡Casi listo! Te enviamos un correo a ' . $email . '. Abre el mensaje y pulsa "Verificar mi cuenta" para activar y abrir tu Tarjeta Diloch (revisa también Spam).',
         ]);
     } catch (Throwable) {
         if ($pdo->inTransaction()) {
@@ -107,6 +145,148 @@ if ($action === 'register') {
         }
         json_error(500, 'No se pudo completar el registro.');
     }
+}
+
+if ($action === 'verify_email') {
+    $token = trim((string)($body['token'] ?? ''));
+    if (!preg_match('/^[a-f0-9]{64}$/i', $token)) {
+        json_error(400, 'El enlace de verificación es inválido o está incompleto.');
+    }
+
+    $tokenHash = hash('sha256', strtolower($token));
+    $pdo->beginTransaction();
+    try {
+        $st = $pdo->prepare(
+            'SELECT t.id, t.user_id, t.purpose, u.email, u.full_name, u.phone, u.tax_id, u.role, u.branch_id, u.is_active, u.has_password
+             FROM email_auth_tokens t
+             INNER JOIN users u ON u.id = t.user_id
+             WHERE t.token_hash = ? AND t.used_at IS NULL AND t.expires_at > UTC_TIMESTAMP(3)
+             LIMIT 1 FOR UPDATE'
+        );
+        $st->execute([$tokenHash]);
+        $row = $st->fetch();
+        if (!$row || !(int)$row['is_active']) {
+            $pdo->rollBack();
+            json_error(400, 'Este enlace ya fue usado o expiró. Solicita uno nuevo desde Ingresar.');
+        }
+
+        $userId = (int)$row['user_id'];
+        $purpose = (string)$row['purpose'];
+
+        $pdo->prepare('UPDATE email_auth_tokens SET used_at = UTC_TIMESTAMP(3) WHERE id = ?')
+            ->execute([(int)$row['id']]);
+
+        if ($purpose === 'VERIFY_EMAIL') {
+            $pdo->prepare('UPDATE users SET email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP(3)), failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
+                ->execute([$userId]);
+        } else {
+            $pdo->prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
+                ->execute([$userId]);
+        }
+
+        $pdo->commit();
+
+        $role = (string)$row['role'];
+        create_session_cookie($userId, $role === 'CUSTOMER');
+
+        write_audit_log(
+            $userId,
+            $purpose === 'VERIFY_EMAIL' ? 'EMAIL_VERIFIED' : 'MAGIC_LOGIN_SUCCESS',
+            'USER',
+            (string)$userId,
+            ['purpose' => $purpose],
+            'AUTH',
+            $purpose === 'VERIFY_EMAIL' ? "Verificó correo e inició sesión ({$row['email']})" : "Ingresó con enlace de correo ({$row['email']})"
+        );
+
+        json_response(200, [
+            'purpose' => $purpose,
+            'user' => [
+                'id' => $userId,
+                'email' => (string)$row['email'],
+                'fullName' => (string)$row['full_name'],
+                'phone' => $row['phone'] !== null ? (string)$row['phone'] : '',
+                'taxId' => $row['tax_id'] !== null ? (string)$row['tax_id'] : '',
+                'role' => $role,
+                'branchId' => $row['branch_id'] !== null ? (int)$row['branch_id'] : null,
+                'hasPassword' => (bool)$row['has_password'],
+                'emailVerified' => true,
+                'permissions' => resolve_role_permissions($role),
+            ],
+        ]);
+    } catch (Throwable) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        json_error(500, 'No se pudo verificar el enlace. Intenta nuevamente.');
+    }
+}
+
+if ($action === 'resend_verification' || $action === 'magic_link') {
+    $email = strtolower(trim((string)($body['email'] ?? '')));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        json_error(400, 'Ingresa un correo electrónico válido.');
+    }
+
+    try {
+        $st = $pdo->prepare('SELECT id, full_name, role, is_active, email_verified_at FROM users WHERE email = ? LIMIT 1');
+        $st->execute([$email]);
+        $user = $st->fetch();
+    } catch (Throwable) {
+        json_error(503, 'Falta aplicar database/004_email_verification_fast_signup.sql en phpMyAdmin.');
+    }
+
+    if ($user && (int)$user['is_active'] && (string)$user['role'] === 'CUSTOMER') {
+        $userId = (int)$user['id'];
+        $isVerified = !empty($user['email_verified_at']);
+        $purpose = $isVerified ? 'MAGIC_LOGIN' : 'VERIFY_EMAIL';
+        $ttl = $purpose === 'VERIFY_EMAIL' ? 86400 : 900; // 24h verificar, 15m acceso rápido
+        $raw = bin2hex(random_bytes(32));
+
+        $pdo->prepare('UPDATE email_auth_tokens SET used_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND purpose = ? AND used_at IS NULL')
+            ->execute([$userId, $purpose]);
+        $pdo->prepare('INSERT INTO email_auth_tokens (user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, ?)')
+            ->execute([$userId, $purpose, hash('sha256', $raw), gmdate('Y-m-d H:i:s', time() + $ttl)]);
+
+        $linkUrl = app_base_url() . '/#verificar?token=' . $raw;
+        $sent = $purpose === 'VERIFY_EMAIL'
+            ? send_diloch_email(
+                $pdo,
+                $email,
+                'Verifica tu cuenta · Tarjeta Diloch',
+                'Verifica tu Tarjeta Diloch',
+                '<p>Pulsa el botón de abajo para verificar tu correo y abrir tu tarjeta digital al instante:</p>',
+                '✅ Verificar mi cuenta',
+                $linkUrl,
+                'Este enlace es válido por 24 horas.'
+            )
+            : send_diloch_email(
+                $pdo,
+                $email,
+                'Acceso rápido a tu Tarjeta Diloch · Avícola Diloch',
+                'Abre tu Tarjeta Diloch en 1 clic',
+                '<p>Pulsa el botón de abajo para entrar directo a tu tarjeta de sellos sin escribir contraseña:</p>',
+                '🚀 Abrir mi Tarjeta Diloch',
+                $linkUrl,
+                'Este enlace es válido por 15 minutos y solo se puede usar una vez.'
+            );
+
+        write_audit_log(
+            $userId,
+            $purpose === 'VERIFY_EMAIL' ? 'VERIFICATION_RESENT' : 'MAGIC_LINK_REQUESTED',
+            'USER',
+            (string)$userId,
+            ['mailSent' => $sent],
+            'AUTH',
+            ($purpose === 'VERIFY_EMAIL' ? 'Reenvió correo de verificación' : 'Solicitó enlace de acceso rápido') . " ({$email})"
+        );
+    }
+
+    json_response(200, [
+        'message' => $action === 'resend_verification'
+            ? 'Si tu correo está pendiente de verificación, te enviamos un nuevo botón de confirmación (revisa también Spam).'
+            : 'Si tu correo está registrado como cliente, te enviamos un botón para abrir tu Tarjeta Diloch al instante (revisa también Spam).',
+    ]);
 }
 
 if ($action === 'login') {
@@ -148,14 +328,21 @@ if ($action === 'login') {
             'SECURITY',
             "Contraseña incorrecta ({$attempts} intentos)"
         );
-        json_error(401, 'Credenciales inválidas. Verifica tu correo y contraseña.');
+        json_error(401, 'Credenciales inválidas. Verifica tu correo y contraseña (o entra con enlace a tu correo).');
+    }
+
+    if ((string)$user['role'] === 'CUSTOMER' && array_key_exists('email_verified_at', $user) && empty($user['email_verified_at'])) {
+        json_response(403, [
+            'error' => 'Primero debes verificar tu correo. Revisa tu bandeja y pulsa "Verificar mi cuenta", o solicita un reenvío.',
+            'needsVerification' => true,
+        ]);
     }
 
     $pdo->prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
         ->execute([(int)$user['id']]);
 
-    create_session_cookie((int)$user['id']);
     $role = (string)$user['role'];
+    create_session_cookie((int)$user['id'], $role === 'CUSTOMER');
     $branchId = $user['branch_id'] !== null ? (int)$user['branch_id'] : null;
 
     write_audit_log(
@@ -212,42 +399,18 @@ if ($action === 'recover') {
         $pdo->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)')
             ->execute([$userId, hash('sha256', $raw), gmdate('Y-m-d H:i:s', time() + 1800)]);
 
-        $baseUrl = app_base_url();
-        $resetUrl = $baseUrl . '/#restablecer?token=' . $raw;
-        $cfg = load_config();
-        $settings = load_site_settings($pdo);
-        $host = parse_url($baseUrl, PHP_URL_HOST) ?: 'avicoladilochec.com';
-        $mailFrom = trim((string)($cfg['mail_from'] ?? ('no-reply@' . $host)));
-        if (!filter_var($mailFrom, FILTER_VALIDATE_EMAIL)) {
-            $mailFrom = 'no-reply@avicoladilochec.com';
-        }
-        $replyTo = trim((string)($settings['support_email'] ?? $mailFrom));
-        if (!filter_var($replyTo, FILTER_VALIDATE_EMAIL)) {
-            $replyTo = $mailFrom;
-        }
-
-        $safeName = htmlspecialchars((string)$user['full_name'], ENT_QUOTES, 'UTF-8');
-        $safeUrl = htmlspecialchars($resetUrl, ENT_QUOTES, 'UTF-8');
-        $subject = '=?UTF-8?B?' . base64_encode('Restablece tu contraseña · Avícola Diloch') . '?=';
-        $htmlBody = '<!doctype html><html lang="es"><body style="margin:0;padding:24px;background:#FFF8E7;font-family:Arial,sans-serif;color:#3A1410;">'
-            . '<div style="max-width:520px;margin:auto;background:#FFFFFF;border:3px solid #3A1410;border-radius:18px;overflow:hidden;">'
-            . '<div style="background:#C8102E;color:#FFFFFF;padding:18px 24px;font-size:20px;font-weight:bold;">Avícola <span style="color:#FFC72C;">Diloch</span></div>'
-            . '<div style="padding:24px;">'
-            . '<h2 style="margin-top:0;color:#3A1410;">Hola, ' . $safeName . '</h2>'
-            . '<p style="line-height:1.5;">Recibimos una solicitud para restablecer la contraseña de tu cuenta en <b>Avícola Diloch</b>.</p>'
-            . '<p style="margin:24px 0;"><a href="' . $safeUrl . '" style="display:inline-block;background:#C8102E;color:#FFFFFF;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:999px;border:2px solid #3A1410;">Crear nueva contraseña</a></p>'
-            . '<p style="font-size:13px;color:#7A5A52;">Este enlace es válido por <b>30 minutos</b> y solo puede usarse una vez. Si el botón no abre, copia y pega esta dirección en tu navegador:</p>'
-            . '<p style="font-size:12px;word-break:break-all;color:#3A1410;">' . $safeUrl . '</p>'
-            . '<p style="font-size:13px;color:#7A5A52;">Si no solicitaste este cambio, puedes ignorar este correo de forma segura.</p>'
-            . '</div></div></body></html>';
-
-        $headers = "MIME-Version: 1.0\r\n"
-            . "Content-Type: text/html; charset=UTF-8\r\n"
-            . "From: Avicola Diloch <{$mailFrom}>\r\n"
-            . "Reply-To: {$replyTo}\r\n"
-            . "X-Mailer: AvicolaDiloch-PHP\r\n";
-
-        $mailSent = @mail($email, $subject, $htmlBody, $headers);
+        $resetUrl = app_base_url() . '/#restablecer?token=' . $raw;
+        $mailSent = send_diloch_email(
+            $pdo,
+            $email,
+            'Restablece tu contraseña · Avícola Diloch',
+            'Hola, ' . (string)$user['full_name'],
+            '<p>Recibimos una solicitud para crear o cambiar la contraseña de tu cuenta en <b>Avícola Diloch</b>.</p>'
+            . '<p>Este enlace es válido por <b>30 minutos</b> y solo puede usarse una vez.</p>',
+            '🔑 Crear nueva contraseña',
+            $resetUrl,
+            'Si no solicitaste este cambio, puedes ignorar este correo de forma segura.'
+        );
         write_audit_log(
             $userId,
             'PASSWORD_RESET_REQUESTED',
@@ -293,8 +456,13 @@ if ($action === 'reset_password') {
         $userId = (int)$row['user_id'];
         $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
 
-        $pdo->prepare('UPDATE users SET password_hash = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
-            ->execute([$newHash, $userId]);
+        try {
+            $pdo->prepare('UPDATE users SET password_hash = ?, has_password = 1, email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP(3)), failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
+                ->execute([$newHash, $userId]);
+        } catch (Throwable) {
+            $pdo->prepare('UPDATE users SET password_hash = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
+                ->execute([$newHash, $userId]);
+        }
         $pdo->prepare('UPDATE password_reset_tokens SET used_at = UTC_TIMESTAMP(3) WHERE id = ?')
             ->execute([(int)$row['id']]);
         $pdo->prepare('UPDATE user_sessions SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND revoked_at IS NULL')

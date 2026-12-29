@@ -350,3 +350,43 @@ INSERT IGNORE INTO `site_settings` (`setting_key`, `setting_value`) VALUES
 UPDATE `roles`
 SET `permissions` = '["resumen.ver","caja.operar","clientes.ver","clientes.editar","compras.anular","premios.entregar","premios.configurar","sitio.gestionar","contabilidad.ver","contabilidad.registrar","auditoria.ver","roles.gestionar","usuarios.gestionar","reconciliar.ejecutar"]'
 WHERE `code` = 'ADMIN';
+
+-- 5) Registro rápido (Cédula + Correo) y verificación de correo en 1 clic
+SET @has_ev := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'email_verified_at'
+);
+SET @sql := IF(@has_ev = 0,
+  'ALTER TABLE `users` ADD COLUMN `email_verified_at` DATETIME(3) NULL AFTER `is_active`',
+  'SELECT 1'
+);
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+
+SET @has_pw := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'has_password'
+);
+SET @sql := IF(@has_pw = 0,
+  'ALTER TABLE `users` ADD COLUMN `has_password` TINYINT(1) NOT NULL DEFAULT 1 AFTER `password_hash`',
+  'SELECT 1'
+);
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+
+UPDATE `users`
+SET `email_verified_at` = COALESCE(`email_verified_at`, `created_at`, UTC_TIMESTAMP(3))
+WHERE `email_verified_at` IS NULL;
+
+CREATE TABLE IF NOT EXISTS `email_auth_tokens` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` BIGINT UNSIGNED NOT NULL,
+  `purpose` ENUM('VERIFY_EMAIL', 'MAGIC_LOGIN') NOT NULL DEFAULT 'VERIFY_EMAIL',
+  `token_hash` VARCHAR(64) NOT NULL,
+  `expires_at` DATETIME(3) NOT NULL,
+  `used_at` DATETIME(3) NULL,
+  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_email_auth_token_hash` (`token_hash`),
+  KEY `idx_email_auth_user_purpose` (`user_id`, `purpose`, `expires_at`),
+  CONSTRAINT `fk_email_auth_user_id`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

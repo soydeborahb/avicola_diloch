@@ -62,9 +62,11 @@ CREATE TABLE IF NOT EXISTS `users` (
   `phone` VARCHAR(30) NULL,
   `tax_id` VARCHAR(20) NULL,
   `password_hash` VARCHAR(255) NOT NULL,
+  `has_password` TINYINT(1) NOT NULL DEFAULT 1,
   `role` VARCHAR(48) NOT NULL DEFAULT 'CUSTOMER',
   `branch_id` BIGINT UNSIGNED NULL,
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `email_verified_at` DATETIME(3) NULL,
   `notify_points` TINYINT(1) NOT NULL DEFAULT 1,
   `notify_promos` TINYINT(1) NOT NULL DEFAULT 1,
   `failed_login_attempts` INT UNSIGNED NOT NULL DEFAULT 0,
@@ -106,6 +108,21 @@ CREATE TABLE IF NOT EXISTS `password_reset_tokens` (
   UNIQUE KEY `uq_password_reset_token_hash` (`token_hash`),
   KEY `idx_password_reset_user` (`user_id`, `expires_at`),
   CONSTRAINT `fk_password_reset_user_id`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `email_auth_tokens` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` BIGINT UNSIGNED NOT NULL,
+  `purpose` ENUM('VERIFY_EMAIL', 'MAGIC_LOGIN') NOT NULL DEFAULT 'VERIFY_EMAIL',
+  `token_hash` VARCHAR(64) NOT NULL,
+  `expires_at` DATETIME(3) NOT NULL,
+  `used_at` DATETIME(3) NULL,
+  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_email_auth_token_hash` (`token_hash`),
+  KEY `idx_email_auth_user_purpose` (`user_id`, `purpose`, `expires_at`),
+  CONSTRAINT `fk_email_auth_user_id`
     FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

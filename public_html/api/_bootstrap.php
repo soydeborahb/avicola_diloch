@@ -151,6 +151,57 @@ function app_base_url(): string
     return $appUrl;
 }
 
+function send_diloch_email(
+    PDO $pdo,
+    string $toEmail,
+    string $subjectText,
+    string $heading,
+    string $introHtml,
+    string $ctaLabel,
+    string $ctaUrl,
+    string $footerNote = 'Si no solicitaste este mensaje, puedes ignorarlo con seguridad.'
+): bool {
+    $baseUrl = app_base_url();
+    $cfg = load_config();
+    $settings = load_site_settings($pdo);
+    $host = parse_url($baseUrl, PHP_URL_HOST) ?: 'avicoladilochec.com';
+
+    $mailFrom = trim((string)($cfg['mail_from'] ?? ('no-reply@' . $host)));
+    if (!filter_var($mailFrom, FILTER_VALIDATE_EMAIL)) {
+        $mailFrom = 'no-reply@avicoladilochec.com';
+    }
+    $replyTo = trim((string)($settings['support_email'] ?? $mailFrom));
+    if (!filter_var($replyTo, FILTER_VALIDATE_EMAIL)) {
+        $replyTo = $mailFrom;
+    }
+
+    $safeHeading = htmlspecialchars($heading, ENT_QUOTES, 'UTF-8');
+    $safeCtaLabel = htmlspecialchars($ctaLabel, ENT_QUOTES, 'UTF-8');
+    $safeUrl = htmlspecialchars($ctaUrl, ENT_QUOTES, 'UTF-8');
+    $safeFooter = htmlspecialchars($footerNote, ENT_QUOTES, 'UTF-8');
+    $subject = '=?UTF-8?B?' . base64_encode($subjectText) . '?=';
+
+    $htmlBody = '<!doctype html><html lang="es"><body style="margin:0;padding:24px;background:#FFF8E7;font-family:Arial,sans-serif;color:#3A1410;">'
+        . '<div style="max-width:520px;margin:auto;background:#FFFFFF;border:3px solid #3A1410;border-radius:18px;overflow:hidden;">'
+        . '<div style="background:#C8102E;color:#FFFFFF;padding:18px 24px;font-size:20px;font-weight:bold;">Avícola <span style="color:#FFC72C;">Diloch</span></div>'
+        . '<div style="padding:24px;">'
+        . '<h2 style="margin-top:0;color:#3A1410;">' . $safeHeading . '</h2>'
+        . '<div style="line-height:1.55;">' . $introHtml . '</div>'
+        . '<p style="margin:26px 0;"><a href="' . $safeUrl . '" style="display:inline-block;background:#C8102E;color:#FFFFFF;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 26px;border-radius:999px;border:3px solid #3A1410;">' . $safeCtaLabel . '</a></p>'
+        . '<p style="font-size:13px;color:#7A5A52;">Si el botón no abre, copia y pega este enlace en tu navegador:</p>'
+        . '<p style="font-size:12px;word-break:break-all;color:#3A1410;">' . $safeUrl . '</p>'
+        . '<p style="font-size:13px;color:#7A5A52;margin-top:18px;">' . $safeFooter . '</p>'
+        . '</div></div></body></html>';
+
+    $headers = "MIME-Version: 1.0\r\n"
+        . "Content-Type: text/html; charset=UTF-8\r\n"
+        . "From: Avicola Diloch <{$mailFrom}>\r\n"
+        . "Reply-To: {$replyTo}\r\n"
+        . "X-Mailer: AvicolaDiloch-PHP\r\n";
+
+    return @mail($toEmail, $subject, $htmlBody, $headers);
+}
+
 function default_site_settings(): array
 {
     return [
@@ -305,10 +356,14 @@ function write_audit_log(
     }
 }
 
-function create_session_cookie(int $userId): void
+function create_session_cookie(int $userId, bool $longLived = false): void
 {
     $cfg = load_config();
-    $ttlHours = max(1, (int)($cfg['session_ttl_hours'] ?? 168));
+    $defaultTtl = $longLived ? 720 : 168; // 30 días para clientes verificados, 7 días por defecto
+    $ttlHours = max(1, (int)($cfg['session_ttl_hours'] ?? $defaultTtl));
+    if ($longLived && $ttlHours < 720) {
+        $ttlHours = 720;
+    }
     $rawToken = bin2hex(random_bytes(32));
     $tokenHash = hash('sha256', $rawToken);
     $expiresTs = time() + ($ttlHours * 3600);
@@ -365,18 +420,33 @@ function current_user(): ?array
     }
 
     $tokenHash = hash('sha256', $rawToken);
-    $st = db()->prepare(
-        'SELECT u.id, u.email, u.full_name, u.phone, u.tax_id, u.role, u.branch_id, u.is_active,
-                u.notify_points, u.notify_promos, s.id AS session_id
-         FROM user_sessions s
-         INNER JOIN users u ON u.id = s.user_id
-         WHERE s.token_hash = ?
-           AND s.revoked_at IS NULL
-           AND s.expires_at > UTC_TIMESTAMP(3)
-         LIMIT 1'
-    );
-    $st->execute([$tokenHash]);
-    $row = $st->fetch();
+    try {
+        $st = db()->prepare(
+            'SELECT u.id, u.email, u.full_name, u.phone, u.tax_id, u.role, u.branch_id, u.is_active,
+                    u.has_password, u.email_verified_at, u.notify_points, u.notify_promos, s.id AS session_id
+             FROM user_sessions s
+             INNER JOIN users u ON u.id = s.user_id
+             WHERE s.token_hash = ?
+               AND s.revoked_at IS NULL
+               AND s.expires_at > UTC_TIMESTAMP(3)
+             LIMIT 1'
+        );
+        $st->execute([$tokenHash]);
+        $row = $st->fetch();
+    } catch (Throwable) {
+        $st = db()->prepare(
+            'SELECT u.id, u.email, u.full_name, u.phone, u.tax_id, u.role, u.branch_id, u.is_active,
+                    1 AS has_password, UTC_TIMESTAMP(3) AS email_verified_at, u.notify_points, u.notify_promos, s.id AS session_id
+             FROM user_sessions s
+             INNER JOIN users u ON u.id = s.user_id
+             WHERE s.token_hash = ?
+               AND s.revoked_at IS NULL
+               AND s.expires_at > UTC_TIMESTAMP(3)
+             LIMIT 1'
+        );
+        $st->execute([$tokenHash]);
+        $row = $st->fetch();
+    }
 
     if (!$row || !(int)$row['is_active']) {
         return null;
@@ -392,6 +462,8 @@ function current_user(): ?array
         'role' => $role,
         'branchId' => $row['branch_id'] !== null ? (int)$row['branch_id'] : null,
         'permissions' => resolve_role_permissions($role),
+        'hasPassword' => isset($row['has_password']) ? (bool)$row['has_password'] : true,
+        'emailVerified' => !empty($row['email_verified_at']),
         'notifyPoints' => (bool)$row['notify_points'],
         'notifyPromos' => (bool)$row['notify_promos'],
         'sessionId' => (int)$row['session_id'],
