@@ -1450,32 +1450,30 @@
         promosHeaderWa.hidden = !mainWa;
         if (mainWa) promosHeaderWa.href = mainWa;
       }
-      promosGrid.innerHTML = activePromos.map(function (p) {
+      var storySlots = ["s1", "s2", "s3"];
+      var storyEmojis = ["🍗", "🥩", "⭐"];
+      promosGrid.innerHTML = activePromos.map(function (p, idx) {
+        var slot = storySlots[idx % 3];
         var imgSafe = String(p.image_url || "").trim();
-        var mediaHtml = imgSafe
-          ? '<img src="' + esc(imgSafe) + '" alt="' + esc(p.title) + '" loading="lazy">'
-          : '<div class="promo-media-placeholder" aria-hidden="true">🍗</div>';
-        var badgeHtml = p.badge_text
-          ? '<span class="promo-badge">' + esc(p.badge_text) + "</span>"
-          : "";
         var priceText = Number(p.price_cents || 0) > 0 ? money(p.price_cents) : "";
-        var oldText = Number(p.original_price_cents || 0) > 0 ? money(p.original_price_cents) : "";
         var promoWa = waUrl("Holaa, quiero pedir la promoción " + p.title + (priceText ? " (" + priceText + ")" : "") + " en la sucursal...");
-        var waAction = promoWa
-          ? '<a class="btn sm wa-btn" href="' + esc(promoWa) + '" target="_blank" rel="noopener noreferrer">📲 Pedir por WhatsApp</a>'
-          : "";
-        return '<article class="promo-card">' +
-          '<div class="promo-media">' + mediaHtml + "</div>" +
-          '<div class="promo-body">' +
-          badgeHtml +
+        var tagOpen = promoWa
+          ? '<a class="promo-story ' + slot + (imgSafe ? " has-img" : "") + '" href="' + esc(promoWa) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(p.title + (priceText ? " " + priceText : "") + " · Pedir por WhatsApp") + '">'
+          : '<article class="promo-story ' + slot + (imgSafe ? " has-img" : "") + '">';
+        var tagClose = promoWa ? "</a>" : "</article>";
+        if (imgSafe) {
+          return tagOpen +
+            '<img src="' + esc(imgSafe) + '" alt="' + esc(p.title) + '" loading="lazy">' +
+            tagClose;
+        }
+        return tagOpen +
+          '<div class="promo-story-fallback">' +
+          '<div class="promo-story-emoji" aria-hidden="true">' + storyEmojis[idx % 3] + "</div>" +
           "<h3>" + esc(p.title) + "</h3>" +
           (p.description ? "<p>" + esc(p.description) + "</p>" : "") +
-          (priceText
-            ? '<div class="promo-price-row"><span class="promo-price">' + esc(priceText) + "</span>" +
-              (oldText ? '<span class="promo-old">' + esc(oldText) + "</span>" : "") + "</div>"
-            : "") +
-          '<div class="row" style="margin-top:auto">' + waAction + '<a class="btn sm ghost" href="#ubicaciones">📍 Pedir en local</a></div>' +
-          "</div></article>";
+          (priceText ? '<span class="promo-story-price">' + esc(priceText) + "</span>" : "") +
+          "</div>" +
+          tagClose;
       }).join("");
     }
 
