@@ -622,6 +622,58 @@ summary { font-weight: 800; cursor: pointer; }
   object-fit: cover;
   display: block;
 }
+.promo-hover-price {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 2;
+  padding: 44px 16px 18px;
+  background: linear-gradient(to top, rgba(42, 14, 10, .92) 0%, rgba(42, 14, 10, .58) 55%, rgba(42, 14, 10, 0) 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity .24s ease, transform .26s cubic-bezier(.22, 1, .36, 1);
+  pointer-events: none;
+}
+.promo-story:hover .promo-hover-price,
+.promo-story:focus-visible .promo-hover-price {
+  opacity: 1;
+  transform: translateY(0);
+}
+.promo-hover-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 20px;
+  border-radius: 999px;
+  background: var(--yellow);
+  color: #3A1410;
+  border: 3px solid var(--ink);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .35), 3px 3px 0 var(--red);
+}
+.promo-hover-pill strong {
+  font: 400 1.65rem/1 "Alfa Slab One", Georgia, serif;
+  color: var(--red);
+}
+.promo-hover-pill s {
+  font: 800 .95rem/1 "Nunito Sans", sans-serif;
+  color: #7A5A52;
+}
+.promo-hover-cta {
+  font: 800 .84rem/1.1 "Nunito Sans", sans-serif;
+  color: #FFF8E7;
+  letter-spacing: .02em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .6);
+}
+@media (hover: none) {
+  .promo-hover-price {
+    opacity: 1;
+    transform: none;
+    padding: 28px 12px 14px;
+  }
+}
 .promo-story-fallback {
   position: relative;
   z-index: 1;

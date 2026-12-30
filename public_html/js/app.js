@@ -1456,14 +1456,24 @@
         var slot = storySlots[idx % 3];
         var imgSafe = String(p.image_url || "").trim();
         var priceText = Number(p.price_cents || 0) > 0 ? money(p.price_cents) : "";
+        var oldText = Number(p.original_price_cents || 0) > 0 ? money(p.original_price_cents) : "";
         var promoWa = waUrl("Holaa, quiero pedir la promoción " + p.title + (priceText ? " (" + priceText + ")" : "") + " en la sucursal...");
         var tagOpen = promoWa
           ? '<a class="promo-story ' + slot + (imgSafe ? " has-img" : "") + '" href="' + esc(promoWa) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(p.title + (priceText ? " " + priceText : "") + " · Pedir por WhatsApp") + '">'
           : '<article class="promo-story ' + slot + (imgSafe ? " has-img" : "") + '">';
         var tagClose = promoWa ? "</a>" : "</article>";
         if (imgSafe) {
+          var hoverPriceHtml = priceText
+            ? '<div class="promo-hover-price">' +
+                '<span class="promo-hover-pill"><strong>' + esc(priceText) + "</strong>" +
+                  (oldText ? "<s>" + esc(oldText) + "</s>" : "") +
+                "</span>" +
+                (promoWa ? '<span class="promo-hover-cta">💬 Pedir por WhatsApp</span>' : "") +
+              "</div>"
+            : "";
           return tagOpen +
             '<img src="' + esc(imgSafe) + '" alt="' + esc(p.title) + '" loading="lazy">' +
+            hoverPriceHtml +
             tagClose;
         }
         return tagOpen +
