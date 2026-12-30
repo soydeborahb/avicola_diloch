@@ -1531,6 +1531,7 @@
 
     var hashNow = (location.hash || "#inicio").slice(1).split("?")[0];
     updateWhatsAppFloatVisibility(ADM.indexOf(hashNow) > -1);
+    initScrollReveal();
   }
 
   var EYE_OPEN_SVG = '<svg class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -2807,6 +2808,7 @@
     } else if (h === "inicio") {
       renderRegQRs();
       renderSitePublicContent();
+      initScrollReveal();
     } else if (h === "restablecer") {
       var tok = "";
       var tm = location.hash.match(/[?&]token=([a-f0-9]+)/i);
@@ -4110,7 +4112,33 @@
     }
   });
 
+  function initScrollReveal() {
+    var nodes = $$("[data-reveal]");
+    if (!nodes.length) return;
+    var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion || typeof IntersectionObserver === "undefined") {
+      nodes.forEach(function (el) { el.classList.add("is-visible"); });
+      return;
+    }
+    if (!window._dilochRevealObs) {
+      window._dilochRevealObs = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            window._dilochRevealObs.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.08, rootMargin: "0px 0px -30px 0px" });
+    }
+    nodes.forEach(function (el) {
+      if (!el.classList.contains("is-visible")) {
+        window._dilochRevealObs.observe(el);
+      }
+    });
+  }
+
   syncThemePickerUI();
+  initScrollReveal();
   $("#demoDots").innerHTML = dots(6, 10);
   window.addEventListener("hashchange", route);
   window.addEventListener("focus", function () {

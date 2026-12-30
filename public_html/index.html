@@ -28,10 +28,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=25">
+  <link rel="stylesheet" href="css/styles.css?v=26">
   <script>try{var _t=localStorage.getItem("diloch_theme");if(_t==="dark"||_t==="light"){document.documentElement.dataset.theme=_t;}}catch(e){}</script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="js/app.js?v=39" defer></script>
+  <script src="js/app.js?v=40" defer></script>
 </head>
 <body>
 
@@ -67,7 +67,7 @@
     </div>
   </section>
 
-  <div class="band">
+  <div class="band" data-reveal>
     <ul>
       <li><b>1. Compra</b>Desde $10 en cualquier local.</li>
       <li><b>2. Muestra tu QR</b>Lo escaneamos en caja.</li>
@@ -75,7 +75,24 @@
     </ul>
   </div>
 
-  <section class="sec rewards-home-sec" id="rewardsHome" hidden>
+  <div class="diloch-ticker" aria-label="Beneficios Avícola Diloch">
+    <div class="diloch-ticker-track">
+      <span>🍗 Pollo fresco</span>
+      <span>⭐ 10 puntos = premio</span>
+      <span>🥩 Carnes selectas</span>
+      <span>🍗 Pollo fresco</span>
+      <span>⭐ 10 puntos = premio</span>
+      <span>🥩 Carnes selectas</span>
+      <span aria-hidden="true">🍗 Pollo fresco</span>
+      <span aria-hidden="true">⭐ 10 puntos = premio</span>
+      <span aria-hidden="true">🥩 Carnes selectas</span>
+      <span aria-hidden="true">🍗 Pollo fresco</span>
+      <span aria-hidden="true">⭐ 10 puntos = premio</span>
+      <span aria-hidden="true">🥩 Carnes selectas</span>
+    </div>
+  </div>
+
+  <section class="sec rewards-home-sec" id="rewardsHome" data-reveal hidden>
     <div class="promos-head">
       <div>
         <span class="promo-kicker" style="background:var(--green)">🎁 Programa Tarjeta Diloch</span>
@@ -87,7 +104,7 @@
     <div class="grid" id="homeRewardsGrid"></div>
   </section>
 
-  <section class="sec promos-sec" id="promosHome" hidden>
+  <section class="sec promos-sec" id="promosHome" data-reveal hidden>
     <div class="promos-head">
       <div>
         <span class="promo-kicker">🔥 Ofertas especiales</span>
@@ -99,7 +116,7 @@
     <div class="promo-grid" id="promosGrid"></div>
   </section>
 
-  <section class="sec">
+  <section class="sec" data-reveal>
     <div class="card" style="display:flex;gap:24px;align-items:center;flex-wrap:wrap">
       <div class="qrbox" id="regQR"></div>
       <div>
@@ -109,7 +126,7 @@
     </div>
   </section>
 
-  <section class="sec" id="locHome">
+  <section class="sec" id="locHome" data-reveal>
     <h2>Encuéntranos</h2>
     <div class="grid locs"></div>
   </section>

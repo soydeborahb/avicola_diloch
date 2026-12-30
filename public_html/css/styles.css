@@ -580,8 +580,10 @@ summary { font-weight: 800; cursor: pointer; }
   transition: transform .22s ease, box-shadow .22s ease;
 }
 .promo-card:hover {
-  transform: translateY(-6px);
-  box-shadow: 0 26px 48px rgba(58, 20, 16, .28), 9px 9px 0 var(--red);
+  animation-play-state: paused !important;
+  transform: translateY(-8px) scale(1.035) !important;
+  box-shadow: 0 28px 52px rgba(58, 20, 16, .3), 9px 9px 0 var(--red);
+  z-index: 2;
 }
 .promo-media {
   position: relative;
@@ -1595,9 +1597,98 @@ span.prof-field-ic { cursor: default; pointer-events: none; }
   .prof-grid { grid-template-columns: 1fr; }
 }
 
+/* Cinta amarilla con desplazamiento automático y scroll reveal */
+.diloch-ticker {
+  background: var(--yellow);
+  color: #3A1410;
+  border-top: 3px solid var(--ink);
+  border-bottom: 3px solid var(--ink);
+  overflow: hidden;
+  padding: 13px 0;
+  user-select: none;
+}
+.diloch-ticker-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  gap: 44px;
+  padding-right: 44px;
+  font: 800 1.05rem/1 "Nunito Sans", system-ui, sans-serif;
+  letter-spacing: .01em;
+  white-space: nowrap;
+}
+.diloch-ticker-track span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.diloch-ticker:hover .diloch-ticker-track {
+  animation-play-state: paused;
+}
+
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity .6s ease, transform .6s ease;
+}
+[data-reveal].is-visible {
+  opacity: 1;
+  transform: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .stamp { animation: pop .6s ease-out; }
+  .hero .stamp {
+    animation: pop .6s ease-out, stampRock 5.5s ease-in-out .6s infinite;
+    transform-origin: center center;
+  }
+  .stamp:not(.hero .stamp) { animation: pop .6s ease-out; }
+  .diloch-ticker-track {
+    animation: dilochTicker 22s linear infinite;
+  }
+  .promo-grid .promo-card:nth-child(3n+1) {
+    animation: promoFloat1 4.8s ease-in-out infinite;
+  }
+  .promo-grid .promo-card:nth-child(3n+2) {
+    animation: promoFloat2 5.6s ease-in-out .5s infinite;
+  }
+  .promo-grid .promo-card:nth-child(3n+3) {
+    animation: promoFloat3 5.1s ease-in-out 1s infinite;
+  }
   @keyframes pop { from { transform: rotate(-8deg) scale(.9); opacity: 0; } }
+  @keyframes stampRock {
+    0%, 100% { transform: rotate(-2.5deg) translateY(0); }
+    50% { transform: rotate(1.5deg) translateY(-7px); }
+  }
+  @keyframes dilochTicker {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+  @keyframes promoFloat1 {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-9px); }
+  }
+  @keyframes promoFloat2 {
+    0%, 100% { transform: translateY(-4px); }
+    50% { transform: translateY(7px); }
+  }
+  @keyframes promoFloat3 {
+    0%, 100% { transform: translateY(2px); }
+    50% { transform: translateY(-10px); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero .stamp,
+  .stamp,
+  .diloch-ticker-track,
+  .promo-grid .promo-card {
+    animation: none !important;
+  }
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
 }
 
 @media print {
